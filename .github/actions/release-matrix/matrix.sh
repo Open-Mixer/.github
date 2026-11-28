@@ -24,6 +24,8 @@
 #               rather than the Pages site, which lags a push
 #   TOKEN       a token that reads CHANNEL (PAGES_TOKEN)
 #   NAMES       with CATCH_UP, the binary package names the release builds, space separated (globs allowed)
+#   EVERY_CELL  'true' (a merge to devel): the full set is every cell of full.txt of this kind, the caller's releases
+#               and architectures widened to it; the quick set is never widened
 #
 # Which set, first match:
 #   1. MATRIX, when the caller passed it (on a staged run too: see below);
@@ -124,6 +126,13 @@ if [ "$set" = quick ]; then
 fi
 if [ "$set" = full ]; then
     for rel in "${releases[@]}"; do for arch in "${arches[@]}"; do cells+=("$rel $arch"); done; done
+    # EVERY_CELL (a merge to devel, a wave line's one release build: owner 2026-11-28): the full set is full.txt's cells
+    # of this kind whatever the caller declared, so staging and production receive all of them from that build
+    if [ "${EVERY_CELL:-}" = true ]; then  # EVERY-CELL-MARK
+        added=()  # EVERY-CELL-MARK
+        while read -r k rel arch _; do case $k in "$kind") printf '%s\n' "${cells[@]}" | grep -qxF -- "$rel $arch" || { cells+=("$rel $arch"); added+=("$rel $arch"); } ;; esac; done < <(grep -v '^#' "$here/full.txt")  # EVERY-CELL-MARK
+        [ "${#added[@]}" = 0 ] || { source="$source, every cell of full.txt"; echo "::notice::a merge to devel builds every cell of full.txt: added ${added[*]} to the caller's matrix"; }  # EVERY-CELL-MARK
+    fi  # EVERY-CELL-MARK
 fi
 
 # what the quick set left out of the caller's matrix, for the notice: a run says what it skipped

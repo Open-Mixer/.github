@@ -94,6 +94,8 @@ for kind, (path, rel_in, key) in WF.items():
     assert w == {"kind": kind, "matrix": "${{%s&&%s||inputs.matrix}}" % (devel, dm), "wave": "${{vars.OMX_RELEASE_MATRIX}}",
                  "staged": "${{(inputs.staged||%s)}}" % devel,
                  "source-ref": "${{inputs.source-ref}}", "releases": "${{inputs.%s}}" % rel_in, "arches": "${{inputs.arch-matrix}}",
+                 # a merge to devel builds every cell of full.txt (tests/devel-every-cell.sh)
+                 "every-cell": "${{github.event_name=='push'&&github.ref=='refs/heads/devel'}}",
                  # a catch-up (tests/catch-up-plan.sh): the packages, and the channel whose cells.tsv it subtracts
                  "catch-up": "${{inputs.catch-up}}", "names": "${{inputs.binary-names||inputs.package-name}}",
                  "channel": "${{inputs.target-repo}}", "token": "${{secrets.PAGES_TOKEN}}"}, f"{path}: release-matrix is given {w}"
