@@ -6,7 +6,13 @@ description: Fail when a document names the organisation by its former name or l
 # The organisation is Open-Mixer and the product OpenMixer. Every document a user or a developer reads (READMEs, guides,
 # man pages, debian/control, an RPM spec above its %changelog, and the paths a caller adds) says so; changelogs are
 # history and are not read, and an identifier in lower case is code, not prose. The check is proven first on planted
-# trees, with a sabotage arm, then reads the caller's checkout. The caller has checked the repository out.
+# trees, with a sabotage arm per rule, then reads the caller's checkout. The caller has checked the repository out.
+#
+# A public repository is read whole. A repository that is private and carries the topic stays-private keeps the record
+# of how work went, which names the former organisation as it was then and is never rewritten: there only the lines the
+# change ADDS are read (a pull request against its base, a push against the tip it replaced, anything else against
+# HEAD's parent, a first commit whole), so no new old-name text enters and the history stays. Which rule applies is read
+# live with the run's token, by private-refs-check's own lookup; an answer it cannot read is red, never a pass.
 
 inputs:
   paths:
@@ -19,7 +25,10 @@ runs:
     - shell: bash
       env:
         PATHS: ${{ inputs.paths }}
+        GH_TOKEN: ${{ github.token }}
+        OLD_NAME_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        OLD_NAME_PUSH_BEFORE: ${{ github.event.before }}
       run: |
         "$GITHUB_ACTION_PATH/check.sh" --self-test
         read -r -a extra <<<"$PATHS"
-        "$GITHUB_ACTION_PATH/check.sh" "$GITHUB_WORKSPACE" "${extra[@]}"
+        "$GITHUB_ACTION_PATH/check.sh" --caller "$GITHUB_WORKSPACE" "${extra[@]}"
