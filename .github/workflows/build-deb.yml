@@ -274,6 +274,8 @@ jobs:
           source-ref: ${{ inputs.source-ref }}
           releases: ${{ inputs.suite-matrix }}
           arches: ${{ inputs.arch-matrix }}
+          # a merge to devel is a wave line's one release build: every cell of full.txt (owner 2026-11-28, build once)
+          every-cell: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
           # a catch-up builds only the cells the version of the tag lacks in the channel
           catch-up: ${{ inputs.catch-up }}
           names: ${{ inputs.binary-names || inputs.package-name }}

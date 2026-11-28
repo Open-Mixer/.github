@@ -289,7 +289,11 @@ files. The devel build is the real package at its real version, never a pre-rele
   lets a push limited to tags, to `devel`, or to both through, and refuses any other branch filter.
 - **What the build does.** build-rpm.yml and build-deb.yml treat a push to `refs/heads/devel` as a staged run. It
   builds against the staging channel and publishes to it, never to the channel root. It builds the full matrix, because
-  promotion copies this one build to every cell.
+  promotion copies this one build to every cell. The full matrix there is every cell of `release-matrix/full.txt`,
+  whatever releases and architectures the caller declares (`every-cell`, owner 2026-11-28: a wave line that moves
+  devel -> staging is built in fc45 x86_64 and aarch64, trixie amd64 and arm64 by its one release build, so staging and
+  production receive all four from it; plugin-qualify's own matrix built two of four on its devel wave 2026-11-27-n3
+  line, run 46136711541). A pull request, a tag and a dispatch keep the caller's matrix (`tests/devel-every-cell.sh`).
 - **The devel matrix switch (owner ruling 2026-11-26).** While the organisation variable `OMX_DEVEL_MATRIX` is
   `rpm-x86_64`, a merge to devel builds, stages and install-checks the quick rpm cell alone (fc45 x86_64,
   `release-matrix/quick.txt`), recorded as the quick set, and build-deb.yml runs no job: its preflight's `if:` is false,
@@ -605,20 +609,19 @@ retired release (promote-staged/collect.py), so run the retirement right after a
 
 A release builds four cells: Fedora 45 on x86_64 and aarch64, Debian trixie on amd64 and arm64. Debian is trixie
 only (owner ruling 2026-11-28): no release is built for bookworm, and what was published for it is removed from every
-channel, the real one, staging and each devel/<wave> tree, by the retire-debian-suites workflow (below). Fedora 44 is no longer built, judged or installed in CI (owner ruling 2026-11-19: every machine is on Fedora 45); the fc44 trees stay served as they are, and nothing there is pruned without a separate decision. `.github/actions/release-matrix/frozen.txt` lists each such release (`rpm 44`): a promotion does not hold it against its matrix, so the frozen tree is left as it is and the promotion covers the built releases. The noarch view check of a publish (publish-rpms/noarch-views.py) does not judge a frozen release either: nothing builds there, so no run could mend a difference left in it.
-While a release wave is open the next layer needs only enough of a version to go on, so a run can build the **quick
-set** instead:
+channel, the real one, staging and each devel/<wave> tree, by the retire-debian-suites workflow (above). Fedora 44 is no longer built, judged or installed in CI (owner ruling 2026-11-19: every machine is on Fedora 45); the fc44 trees stay served as they are, and nothing there is pruned without a separate decision. `.github/actions/release-matrix/frozen.txt` lists each such release (`rpm 44`): a promotion does not hold it against its matrix, so the frozen tree is left as it is and the promotion covers the built releases. The noarch view check of a publish (publish-rpms/noarch-views.py) does not judge a frozen release either: nothing builds there, so no run could mend a difference left in it.
+Every run builds the full matrix (`full.txt`) unless it asks for less. A run that needs only enough of a version for
+the next layer to go on can ask for the **quick set** (`matrix: quick`, or `OMX_RELEASE_MATRIX=quick`):
 
 | kind | cells |
 |------|-------|
 | rpm  | fc45 x86_64 |
 | deb  | trixie arm64 |
 
-The quick set is the development set: two cells, fc45 x86_64 and trixie arm64 (Debian packages ship for Zynthian, the Pi, alone). The full set (fc45 x86_64 and aarch64, trixie amd64 and arm64) returns at the end of development: one switch, `OMX_RELEASE_MATRIX=full`, no edit anywhere else; the served amd64 trees stay as they are meanwhile.
-
-trixie amd64 joined the set on 2026-11-13 and left it on 2026-11-19 (Debian packages ship for Zynthian alone): the amd64 CI runners (zynthian-ui, omx-plugins' Debian packages) install
-from the deb channel, and with no quick amd64 cell every one of their runs failed on a version the wave had not
-built there.
+The quick set leaves aarch64 RPMs and amd64 DEBs out, so a consumer on those cells cannot install a version built
+with it: the amd64 CI runners (zynthian-ui, omx-plugins' Debian packages, plugin-hostd's own-host page) install from
+the deb channel, and while the quick set was the default every one of their runs failed on a version the wave had not
+built there. That is why the full matrix is the default (owner ruling 2026-11-26).
 
 The set is written once, in `.github/actions/release-matrix/quick.txt`. `build-rpm.yml` and `build-deb.yml` ask the
 `release-matrix` action in their first job, and the build jobs and the install checks both run for the cells it
