@@ -59,9 +59,23 @@ https://www.openmixer.org/docs/plugins-names/
 
 Installing `openmixer-release` adds the repository and its key; `dnf update` and `apt upgrade` keep them current.
 
-Fedora: `sudo dnf install https://www.openmixer.org/rpm/openmixer-release.noarch.rpm`
+Fedora 45, x86_64 or aarch64: `sudo dnf install https://www.openmixer.org/rpm/openmixer-release.noarch.rpm`
 
-Debian trixie, arm64 (and Raspberry Pi OS): `curl -fsSLO https://www.openmixer.org/deb/openmixer-release.deb && sudo apt install ./openmixer-release.deb && sudo apt update`
+Debian trixie, amd64 or arm64 (and Raspberry Pi OS, Zynthian): `curl -fsSLO https://www.openmixer.org/deb/openmixer-release.deb && sudo apt install ./openmixer-release.deb && sudo apt update`
+
+These are the only two releases built: Fedora 45 and Debian trixie.
+
+### Channels
+
+Every package is built once and the same bytes move up through three channels:
+
+| Channel | What it is | How to get it |
+|---|---|---|
+| production | what you run a show on; a package arrives after it has been in testing and the machines using it ran it without errors | the repository above, on by default |
+| testing (staging) | the next versions, proven together, before production; like Fedora's updates-testing | installed by `openmixer-release`, switched off. Fedora: `sudo dnf config-manager setopt "openmixer-testing*.enabled=1"`. Debian: set `Enabled: yes` in `/etc/apt/sources.list.d/openmixer-testing.sources`. Then upgrade |
+| devel | the work in progress of one development round, for its developers and test machines; not for a show | not installed by `openmixer-release`; a round's packages move to testing when it is done |
+
+Switch testing off again to go back: the testing packages stay until production has the same or a newer version.
 
 ## Checked
 
