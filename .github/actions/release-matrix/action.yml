@@ -28,6 +28,9 @@ inputs:
   arches:
     description: the caller's architectures, a JSON array
     required: true
+  every-cell:
+    description: "'true' (a merge to devel, a wave line's one release build): the full set is every cell of full.txt, whatever the caller's releases and architectures"
+    default: 'false'
   catch-up:
     description: "'true': build only the cells of the set that the version of the tag lacks in the channel's cells.tsv (matrix.sh)"
     default: 'false'
@@ -75,6 +78,7 @@ runs:
         REF_TYPE: ${{ github.ref_type }}
         REF_NAME: ${{ github.ref_name }}
         CATCH_UP: ${{ inputs.catch-up }}
+        EVERY_CELL: ${{ inputs.every-cell }}
         NAMES: ${{ inputs.names }}
         CHANNEL: ${{ inputs.channel }}
         TOKEN: ${{ inputs.token }}

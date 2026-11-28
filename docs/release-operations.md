@@ -289,7 +289,11 @@ files. The devel build is the real package at its real version, never a pre-rele
   lets a push limited to tags, to `devel`, or to both through, and refuses any other branch filter.
 - **What the build does.** build-rpm.yml and build-deb.yml treat a push to `refs/heads/devel` as a staged run. It
   builds against the staging channel and publishes to it, never to the channel root. It builds the full matrix, because
-  promotion copies this one build to every cell.
+  promotion copies this one build to every cell. The full matrix there is every cell of `release-matrix/full.txt`,
+  whatever releases and architectures the caller declares (`every-cell`, owner 2026-11-28: a wave line that moves
+  devel -> staging is built in fc45 x86_64 and aarch64, trixie amd64 and arm64 by its one release build, so staging and
+  production receive all four from it; plugin-qualify's own matrix built two of four on its devel wave 2026-11-27-n3
+  line, run 46136711541). A pull request, a tag and a dispatch keep the caller's matrix (`tests/devel-every-cell.sh`).
 - **The devel matrix switch (owner ruling 2026-11-26).** While the organisation variable `OMX_DEVEL_MATRIX` is
   `rpm-x86_64`, a merge to devel builds, stages and install-checks the quick rpm cell alone (fc45 x86_64,
   `release-matrix/quick.txt`), recorded as the quick set, and build-deb.yml runs no job: its preflight's `if:` is false,
