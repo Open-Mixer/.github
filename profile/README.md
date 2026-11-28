@@ -29,7 +29,7 @@ and install by name; a dash means the piece does not ship in that form.
 | [libdiginet](https://github.com/Open-Mixer/libdiginet) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/libdiginet?sort=semver&label=)](https://github.com/Open-Mixer/libdiginet/releases/latest) | the Digidesign Control&#124;24 and ProControl surface protocol over Ethernet, a C library with a probe tool | `libdiginet`, `diginet-tools` | `libdiginet-dev`, `diginet-tools` | - |
 | [libsurface](https://github.com/Open-Mixer/libsurface) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/libsurface?sort=semver&label=)](https://github.com/Open-Mixer/libsurface/releases/latest) | the device behaviour every motorised control surface shares (motor faders that never fight the hand, touch, banking, repaint, meters), a C library with a Control&#124;24 module over libdiginet and a Mackie module over libmackie | `libsurface`, `libsurface-devel`, `libsurface-diginet`, `libsurface-diginet-devel`, `libsurface-mackie`, `libsurface-mackie-devel`, `surface-c24` | `libsurface0`, `libsurface-dev`, `libsurface-diginet0`, `libsurface-diginet-dev`, `libsurface-mackie0`, `libsurface-mackie-dev`, `surface-c24` | - |
 | [libmackie](https://github.com/Open-Mixer/libmackie) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/libmackie?sort=semver&label=)](https://github.com/Open-Mixer/libmackie/releases/latest) | Mackie Control and HUI byte for byte: the MCU codec for an X-Touch or any MCU surface, a C library with no I/O | `libmackie`, `libmackie-devel` | `libmackie0`, `libmackie-dev` | - |
-| [mod-host](https://github.com/Open-Mixer/mod-host) and the protocol library | [![release](https://img.shields.io/github/v/tag/Open-Mixer/mod-host?sort=semver&label=)](https://github.com/Open-Mixer/mod-host/releases/latest) | the plugin host most of the above can drive. [A branch of our fork](https://github.com/Open-Mixer/mod-host/tree/freemixer) carries what we offer upstream; each change is an open [pull request upstream](https://github.com/mod-audio/mod-host/pulls) and the packages carry it until upstream releases | `mod-host`, `mod-host-protocol` | `libmod-host-protocol-dev` | - |
+| [mod-host](https://github.com/Open-Mixer/mod-host) and the protocol library | [![release](https://img.shields.io/github/v/tag/Open-Mixer/mod-host?sort=semver&label=)](https://github.com/Open-Mixer/mod-host/releases/latest) | the plugin host most of the above can drive. [A branch of our fork](https://github.com/Open-Mixer/mod-host/tree/openmixer) carries what we offer upstream; each change is an open [pull request upstream](https://github.com/mod-audio/mod-host/pulls) and the packages carry it until upstream releases | `mod-host`, `mod-host-protocol` | `libmod-host-protocol-dev` | - |
 
 ## REAC
 
@@ -59,9 +59,23 @@ https://www.openmixer.org/docs/plugins-names/
 
 Installing `openmixer-release` adds the repository and its key; `dnf update` and `apt upgrade` keep them current.
 
-Fedora: `sudo dnf install https://www.openmixer.org/rpm/openmixer-release.noarch.rpm`
+Fedora 45, x86_64 or aarch64: `sudo dnf install https://www.openmixer.org/rpm/openmixer-release.noarch.rpm`
 
-Debian trixie, arm64 (and Raspberry Pi OS): `curl -fsSLO https://www.openmixer.org/deb/openmixer-release.deb && sudo apt install ./openmixer-release.deb && sudo apt update`
+Debian trixie, amd64 or arm64 (and Raspberry Pi OS, Zynthian): `curl -fsSLO https://www.openmixer.org/deb/openmixer-release.deb && sudo apt install ./openmixer-release.deb && sudo apt update`
+
+These are the only two releases built: Fedora 45 and Debian trixie.
+
+### Channels
+
+Every package is built once and the same bytes move up through three channels:
+
+| Channel | What it is | How to get it |
+|---|---|---|
+| production | what you run a show on; a package arrives after it has been in testing and the machines using it ran it without errors | the repository above, on by default |
+| testing (staging) | the next versions, proven together, before production; like Fedora's updates-testing | installed by `openmixer-release`, switched off. Fedora: `sudo dnf config-manager setopt "openmixer-testing*.enabled=1"`. Debian: set `Enabled: yes` in `/etc/apt/sources.list.d/openmixer-testing.sources`. Then upgrade |
+| devel | the work in progress of one development round, for its developers and test machines; not for a show | not installed by `openmixer-release`; a round's packages move to testing when it is done |
+
+Switch testing off again to go back: the testing packages stay until production has the same or a newer version.
 
 ## Checked
 
