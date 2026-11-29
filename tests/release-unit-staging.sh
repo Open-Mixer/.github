@@ -7,7 +7,8 @@
 # member is there. While the repository variable OMX_RELEASE_UNIT names the unit (the gate sets it on every member for
 # the unit's runs and deletes it after), a tag run of build-rpm.yml and build-deb.yml reads the staging channel beside
 # the root, in the build and in its install check, so each member builds and installs against the unit's staged copies,
-# the same bytes staging serves. Proves:
+# the same bytes staging serves; so does its unit dry run (a workflow_dispatch of each member's release.yml while the
+# variable is set: a standalone dry run of a member cannot pass, the partner is not in the root). Proves:
 #   - both workflows' build step, its dry assembly (which reads the channel the build read) and the install-check step
 #     add the staging channel on a tag exactly when OMX_RELEASE_UNIT
 #     is set, and never on a tag without it;
@@ -19,7 +20,7 @@ judge() { # <tree>: exit 1 naming each step that does not read staging on a unit
 python3 -I - "$1" <<'PY'
 import re, sys, yaml
 root = sys.argv[1]
-unit = "(startsWith(github.ref,'refs/tags/')&&vars.OMX_RELEASE_UNIT!='')"
+unit = "((startsWith(github.ref,'refs/tags/')||github.event_name=='workflow_dispatch')&&vars.OMX_RELEASE_UNIT!='')"
 bad = []
 for wf in ("build-rpm", "build-deb"):
     y = yaml.safe_load(open(f"{root}/.github/workflows/{wf}.yml"))
@@ -44,7 +45,7 @@ PY
 judge "$here"
 mkdir -p "$t/s/.github/workflows"
 cp "$here/.github/workflows/build-deb.yml" "$t/s/.github/workflows/"
-sed "s/ || (startsWith(github.ref, 'refs\/tags\/') \&\& vars.OMX_RELEASE_UNIT != '')//g" "$here/.github/workflows/build-rpm.yml" > "$t/s/.github/workflows/build-rpm.yml"
+sed "s/ || ((startsWith(github.ref, 'refs\/tags\/') || github.event_name == 'workflow_dispatch') \&\& vars.OMX_RELEASE_UNIT != '')//g" "$here/.github/workflows/build-rpm.yml" > "$t/s/.github/workflows/build-rpm.yml"
 cmp -s "$here/.github/workflows/build-rpm.yml" "$t/s/.github/workflows/build-rpm.yml" && { echo "FAIL sabotage: nothing removed"; exit 1; }
 if judge "$t/s" > "$t/out" 2>&1; then echo "FAIL sabotage: build-rpm.yml without the unit clause passed"; exit 1; fi
 grep -q 'build-rpm.yml job' "$t/out" && echo "ok   sabotage: build-rpm.yml without the unit clause is red by name"
