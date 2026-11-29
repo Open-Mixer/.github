@@ -1,3 +1,10 @@
+openmixer-release (1-15) unstable; urgency=medium
+
+  * 1-13's content; the release run's install check probes clap-devel,
+    a package production serves (it serves no plugin-hostd-devel).
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Sun, 29 Nov 2026 07:00:00 +0000
+
 openmixer-release (1-14) unstable; urgency=medium
 
   * 1-13's content, released from a tree whose installability gate reads

@@ -6,7 +6,7 @@
 # Version-Release is the release of debian/changelog too: build.sh refuses a build where the two differ.
 Name:           openmixer-release
 Version:        1
-Release:        14%{?dist}
+Release:        15%{?dist}
 Summary:        OpenMixer package repository configuration for dnf
 License:        GPL-3.0-or-later
 URL:            https://www.openmixer.org
@@ -31,6 +31,9 @@ install -Dpm 0644 %{SOURCE1} %{buildroot}%{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-
 %{_sysconfdir}/pki/rpm-gpg/RPM-GPG-KEY-openmixer
 
 %changelog
+* Sun Nov 29 2026 Pau Aliagas <linuxnow@gmail.com> - 1-15
+- 1-13's content; the release run's install check probes clap-devel, a package production serves (it serves no plugin-hostd-devel, so 1-14's run could not install its probe).
+
 * Sun Nov 29 2026 Pau Aliagas <linuxnow@gmail.com> - 1-14
 - 1-13's content, released from a tree whose installability gate reads the suites from the release package being published (.github#370); the 1-13 tag predates that gate and could not publish.
 

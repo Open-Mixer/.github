@@ -27,7 +27,7 @@ env:
   BASE_URL: https://www.openmixer.org
   CHANNEL: Open-Mixer/open-mixer.github.io
   # a package of each tree the repository adds, installed through it by the install check
-  RPM_PROBE: plugin-hostd-devel
+  RPM_PROBE: clap-devel
   DEB_PROBE: clap-headers
 
 defaults:
