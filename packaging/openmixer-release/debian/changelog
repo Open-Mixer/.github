@@ -1,3 +1,12 @@
+openmixer-release (1-13) unstable; urgency=medium
+
+  * No apt source for Debian bookworm: the channel serves trixie alone
+    (owner ruling 2026-11-28) and its bookworm tree is removed, so 1-11's
+    openmixer-bookworm.sources named an index that answers 404. A bookworm
+    system now fails the install by name, as any release not served.
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Sun, 29 Nov 2026 03:00:00 +0100
+
 openmixer-release (1-12) unstable; urgency=medium
 
   * Released with the RPM, whose repositories gain priority=50 so that a
