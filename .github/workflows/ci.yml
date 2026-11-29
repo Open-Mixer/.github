@@ -53,6 +53,7 @@ jobs:
       - run: tests/no-cosign.sh
       - run: tests/deb-disabled.sh
       - run: tests/devel-every-cell.sh
+      - run: tests/release-unit-staging.sh
       - run: tests/single-key.sh
       - run: tests/install-clean-retry.sh
       - run: tests/quick-unbuilt-pass.sh

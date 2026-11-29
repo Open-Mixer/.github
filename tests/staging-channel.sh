@@ -68,6 +68,10 @@ import json, re, sys, yaml
 class O(dict):
     __getattr__ = dict.get
 
+class V(dict):
+    """the vars context: an unset variable reads as the empty string, as GitHub reads it (OMX_RELEASE_UNIT)"""
+    __getattr__ = lambda self, k: self.get(k, "")
+
 def ev(expr, inputs, needs=None, matrix=None, ref_type="branch"):
     e = str(expr).strip()
     if e.count("${{") > 1 or (e.count("${{") == 1 and not (e.startswith("${{") and e.endswith("}}"))):
@@ -88,7 +92,7 @@ def ev(expr, inputs, needs=None, matrix=None, ref_type="branch"):
            "github": O(ref_type=ref_type, ref_name="v1.2.0" if ref_type == "tag" else "main", sha="5f455d37cfb5" + "0" * 28, run_id="4242",
                        event_name="push" if ref_type == "tag" else "workflow_dispatch", ref="refs/tags/v1.2.0" if ref_type == "tag" else "refs/heads/x", repository="o/r",
                        event=O(pull_request=O(head=O(repo=O(full_name="o/r"))))),
-           "needs": needs or O(), "matrix": matrix or O(), "vars": O(), "secrets": O(), "runner": O(temp="/tmp"),
+           "needs": needs or O(), "matrix": matrix or O(), "vars": V(), "secrets": O(), "runner": O(temp="/tmp"),
            "env": O(), "startsWith": lambda a, b: str(a).startswith(b),
            "_out": lambda n, j, k: (((n or {}).get(j) or {}).get("outputs") or {}).get(k, "")}
     return eval(e, {"__builtins__": {}}, env)

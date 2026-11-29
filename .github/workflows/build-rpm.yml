@@ -485,11 +485,12 @@ jobs:
       # a pull request into devel: add-openmixer itself adds the staging channel and refuses an absent one by name
       # (devel -> staging -> prod); the step runs for it whatever channel-deps says
       - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
-        if: inputs.channel-deps || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release')
+        if: inputs.channel-deps || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release') || (startsWith(github.ref, 'refs/tags/') && vars.OMX_RELEASE_UNIT != '')
         with:
           base-url: ${{ inputs.base-url }}
           release-package: ${{ inputs.release-package }}
-          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging }}
+          # a release unit's tag (OMX_RELEASE_UNIT, a true build cycle released together) reads the unit's staged copies
+          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.ref, 'refs/tags/') && vars.OMX_RELEASE_UNIT != '') }}
           staging-bootstrap: ${{ inputs.staging-bootstrap }}
           # a wave's devel channel above staging: the build takes what the wave's earlier lines published
           devel-channel: ${{ needs.preflight.outputs.devel-channel }}
@@ -759,8 +760,9 @@ jobs:
           site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
           channel: ${{ inputs.target-repo }}
           # the channel the build read: a dry run built against staging (staging: true, a devel-wave branch) is assembled
-          # as a staged run is, never judged against the real channel alone; a tag and a plain dry run read the real one
-          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging }}
+          # as a staged run is, never judged against the real channel alone; a tag and a plain dry run read the real one, and
+          # a release unit's tag the staging channel beside it, as its build did
+          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.ref, 'refs/tags/') && vars.OMX_RELEASE_UNIT != '') }}
           # a catch-up adds cells to a version: cells.tsv keeps the set the version was published for
           matrix-set: ${{ !inputs.catch-up && needs.preflight.outputs.set || '' }}
           catch-up: ${{ inputs.catch-up }}
@@ -871,7 +873,8 @@ jobs:
         with:
           base-url: ${{ inputs.base-url }}
           release-package: ${{ inputs.release-package }}
-          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
+          # a release unit's tag (OMX_RELEASE_UNIT, a true build cycle released together) reads the unit's staged copies
+          staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || (startsWith(github.ref, 'refs/tags/') && vars.OMX_RELEASE_UNIT != '') }}
           # a wave's install check reads its devel channel above staging, where its publish went
           devel-channel: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && needs.preflight.outputs.devel-channel || '' }}
           devel-base: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && needs.preflight.outputs.devel-base || '' }}
