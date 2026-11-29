@@ -115,6 +115,8 @@ for wf in wfs:
         ("a push to devel (a merge, staged: .github#289)", "push", "", {"github.ref": "refs/heads/devel"}, True),
         ("a push of a tag, no channel-deps", "push", "", {}, False),
         ("a release unit's tag, no channel-deps", "push", "", {"vars.OMX_RELEASE_UNIT": "a=0.1.0,b=0.2.0"}, True),
+        ("a release unit's dry run (a dispatch), no channel-deps", "workflow_dispatch", "", {"vars.OMX_RELEASE_UNIT": "a=0.1.0,b=0.2.0"}, True),
+        ("a dispatch outside a unit, no channel-deps", "workflow_dispatch", "", {}, False),
     ]
     for name, event, base, inp, want_add in cases:
         ctx = dict(base_inputs, **inp)
