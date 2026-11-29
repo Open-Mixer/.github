@@ -99,8 +99,9 @@ for wf in wfs:
     ib = [i for i, n in enumerate(names) if n.startswith("Open-Mixer/.github/.github/actions/contract-bootstrap@")]
     if ib and ib[0] < ia:
         fails.append(f"{wf}: contract-bootstrap runs before add-openmixer, so a bootstrap never sees staging")
+    # vars.OMX_RELEASE_UNIT: unset ('') but in a release unit's tag run (tests/release-unit-staging.sh)
     base_inputs = {"inputs.channel-deps": False, "inputs.staged": False, "inputs.staging": False, "inputs.staging-bootstrap": False,
-                   "inputs.release-package": "openmixer-release"}
+                   "inputs.release-package": "openmixer-release", "vars.OMX_RELEASE_UNIT": ""}
     frc = {"inputs.release-package": "freereac-release"}
     cases = [
         ("a pull request into devel", "pull_request", "devel", {}, True),
@@ -112,6 +113,8 @@ for wf in wfs:
         ("a push of a tag", "push", "", {"inputs.channel-deps": True}, True),
         ("a staged dispatch", "workflow_dispatch", "", {"inputs.staged": True}, True),
         ("a push to devel (a merge, staged: .github#289)", "push", "", {"github.ref": "refs/heads/devel"}, True),
+        ("a push of a tag, no channel-deps", "push", "", {}, False),
+        ("a release unit's tag, no channel-deps", "push", "", {"vars.OMX_RELEASE_UNIT": "a=0.1.0,b=0.2.0"}, True),
     ]
     for name, event, base, inp, want_add in cases:
         ctx = dict(base_inputs, **inp)
