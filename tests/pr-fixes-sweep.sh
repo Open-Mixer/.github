@@ -24,6 +24,7 @@ cat > "$tmp/fx.json" <<'JSON'
   "branches": [
    {"name": "trunk", "message": "x"}, {"name": "main", "message": "x"}, {"name": "gh-pages", "message": "x"},
    {"name": "openmixer-v1", "message": "x"}, {"name": "release/3.1", "message": "x"}, {"name": "settle/190", "message": "x"},
+   {"name": "devel", "message": "x"}, {"name": "testing", "message": "x"}, {"name": "staging", "message": "x"},
    {"name": "lane/has-pr", "message": "no ref"},
    {"name": "lane/named-123-thing", "message": "no ref"},
    {"name": "fix/issue-45", "message": "no ref"},
@@ -48,7 +49,8 @@ grep -q 'Open-Mixer/a#4 .*exactly 7 days \\| pipe' "$tmp/iss" || fail "an issue 
 grep -q 'Open issues with no linked pull request for 7 days (2)' "$tmp/iss" || fail "issue count: $(head -1 "$tmp/iss")"
 
 for b in lane/orphan lane/rev2 lane/other-owner; do grep -q "| Open-Mixer/a | $b |" "$tmp/br" || fail "$b is not listed"; done
-for b in trunk main gh-pages openmixer-v1 release/3.1 settle/190 lane/has-pr lane/named-123-thing fix/issue-45 lane/msg-ref lane/msg-ref-owner; do
+# devel, testing, staging: channel branches, never untied (2026-11-29, owner: main is the default branch, devel the lane base)
+for b in trunk main gh-pages openmixer-v1 release/3.1 settle/190 devel testing staging lane/has-pr lane/named-123-thing fix/issue-45 lane/msg-ref lane/msg-ref-owner; do
   ! grep -q "| $b |" "$tmp/br" || fail "$b was listed"
 done
 grep -q 'branches with no open pull request and no issue reference (3)\|Branches with no open pull request and no issue reference (3)' "$tmp/br" || fail "branch count: $(head -1 "$tmp/br")"
