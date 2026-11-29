@@ -711,15 +711,26 @@ def join(base, *parts):
     return "/".join([base.rstrip("/")] + [p.strip("/") for p in parts])
 
 
-def served_suites(channel, work, package="openmixer-release"):
+def served_suites(channel, work, package="openmixer-release", new_dir=None):
     """The Debian releases the channel serves: the sources files its release package installs. The package is the
     caller's (openmixer-release, freereac-release: .github#279), fetched at its stable name <channel>/<package>.deb; it
     ships one sources file per suite in usr/share/<package>/ (its testing/ below is the staging channel, not read), or
-    a channel serving one suite ships that one as it is, in etc/apt/sources.list.d/."""
+    a channel serving one suite ships that one as it is, in etc/apt/sources.list.d/.
+
+    When the set being released carries the release package itself (a <package>_*.deb in new_dir), the suites are that
+    NEW package's: the release that drops a suite is judged on the suites it ships, not on the published ones it
+    replaces (openmixer-release 1-13 drops bookworm; read from the published 1-11, the gate asked for
+    debian/bookworm/Packages, got a 404 and could never let 1-13 publish: release-package.yml run 46229825144)."""
     if not re.fullmatch(r"[a-z0-9]+-release", package):
         raise Cannot(f"release package '{package}' is not <channel>-release")
-    deb = fetch(join(channel, f"{package}.deb"), os.path.join(work, f"{package}.deb"))
+    deb, where = new_release_deb(new_dir, package), None
+    if deb:
+        where = f"the new {package} {deb_field(deb, 'Version')} of this set"
+    else:
+        deb = fetch(join(channel, f"{package}.deb"), os.path.join(work, f"{package}.deb"))
+        where = f"the published {package}.deb"
     out = os.path.join(work, package)
+    shutil.rmtree(out, ignore_errors=True)
     if subprocess.run(["dpkg-deb", "-x", deb, out]).returncode:
         raise Cannot(f"{package}.deb could not be unpacked")
     files = glob.glob(os.path.join(out, "usr/share", package, "*.sources")) \
@@ -728,7 +739,31 @@ def served_suites(channel, work, package="openmixer-release"):
                      for m in [re.search(r"URIs:\s*\S*/debian/([a-z]+)/", open(f).read())] if m})
     if not suites:
         raise Cannot(f"{package}.deb names no Debian release")
+    say(f"suites from {where}: {' '.join(suites)}")
     return suites
+
+
+def deb_field(deb, field):
+    r = subprocess.run(["dpkg-deb", "-f", deb, field], capture_output=True, text=True)
+    if r.returncode:
+        raise Cannot(f"{deb} is not a package dpkg-deb reads: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def new_release_deb(new_dir, package):
+    """The release package in the set being released (any suite's tree, or the flat directory), its newest version
+    when the set holds more than one; None when the set does not carry it."""
+    if not new_dir or not os.path.isdir(new_dir):
+        return None
+    debs = [d for d in glob.glob(os.path.join(new_dir, "**", f"{package}_*.deb"), recursive=True)
+            if deb_field(d, "Package") == package]
+    if not debs:
+        return None
+    best = debs[0]
+    for d in debs[1:]:
+        if deb_cmp(deb_field(d, "Version"), deb_field(best, "Version")) > 0:
+            best = d
+    return best
 
 
 # ----------------------------------------------------------------------------------------------- deb arm
@@ -836,7 +871,7 @@ def deb_arm(a):
         # every Debian release the channel serves, and any the release brings that it does not serve yet
         built = sorted(d for d in os.listdir(a.new_dir) if os.path.isdir(os.path.join(a.new_dir, d))) \
             if a.new_dir and os.path.isdir(a.new_dir) else []
-        suites = a.suite or sorted(set(served_suites(a.channel, work, a.release_package)) | set(built))
+        suites = a.suite or sorted(set(served_suites(a.channel, work, a.release_package, a.new_dir)) | set(built))
         if a.cell:
             for suite in [x for x in suites if not any(c.startswith(f"{x}/") for c in a.cell)]:
                 say(f"debian/{suite}: outside the cells of the set, not judged")
