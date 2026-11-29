@@ -95,6 +95,10 @@ class H(http.server.BaseHTTPRequestHandler):
         prs = []
         if ref == "lane/with-pr":
             prs = [{"number": 7, "head": {"sha": "abc123", "ref": ref, "repo": {"full_name": "owner/repo", "fork": False}}, "base": {"ref": "trunk"}}]
+        if ref == "lane/into-devel":   # a lane PR into the lane base devel, main the default (2026-11-29, owner)
+            prs = [{"number": 8, "head": {"sha": "def456", "ref": ref, "repo": {"full_name": "owner/repo", "fork": False}}, "base": {"ref": "devel"}}]
+        if ref == "lane/into-lane":    # stacked on another lane: still refused
+            prs = [{"number": 9, "head": {"sha": "fed789", "ref": ref, "repo": {"full_name": "owner/repo", "fork": False}}, "base": {"ref": "lane/x"}}]
         b = json.dumps(prs).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def log_message(self, *a): pass
@@ -106,7 +110,7 @@ dispatch_check() { # workflow-file ref -> sets rc, out (stdout+stderr), outputs 
   python3 -I "$t/extract.py" "$1" > "$t/step.py" || { echo "FAIL cannot lift the dispatch check out of $1"; fail=1; return 1; }
   : > "$t/gh_out"
   rc=0; out=$(env -i PATH="$PATH" GITHUB_REF_NAME="$2" GITHUB_REF_TYPE=branch GITHUB_REPOSITORY=owner/repo GITHUB_REPOSITORY_OWNER=owner \
-    GITHUB_API_URL="http://127.0.0.1:$port" GH_TOKEN=x DEFAULT_BRANCH=trunk GITHUB_OUTPUT="$t/gh_out" python3 -I "$t/step.py" 2>&1) || rc=$?
+    GITHUB_API_URL="http://127.0.0.1:$port" GH_TOKEN=x DEFAULT_BRANCH="${3:-trunk}" GITHUB_OUTPUT="$t/gh_out" python3 -I "$t/step.py" 2>&1) || rc=$?
   outputs=$(cat "$t/gh_out")
 }
 python3 -I "$t/api.py" > "$t/port" & apid=$!
@@ -122,6 +126,10 @@ case_all() { # workflow-file tag
   done
   dispatch_check "$w" lane/with-pr
   if [ "$rc" = 0 ] && grep -q '^head-sha=abc123$' <<<"$outputs" && nokept; then echo "ok   $n: a lane with an open pull request still fills"; else echo "FAIL $n: lane with a PR: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
+  dispatch_check "$w" lane/into-devel main
+  if [ "$rc" = 0 ] && grep -q '^head-sha=def456$' <<<"$outputs" && nokept; then echo "ok   $n: a lane PR into devel, main the default, fills"; else echo "FAIL $n: lane PR into devel: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
+  dispatch_check "$w" lane/into-lane main
+  if [ "$rc" != 0 ] && grep -q 'targets lane/x' <<<"$out"; then echo "ok   $n: a PR stacked on a lane is still refused"; else echo "FAIL $n: stacked PR: rc=$rc out=[$out]"; fail=1; fi
   dispatch_check "$w" lane/no-pr
   if [ "$rc" != 0 ] && nokept && grep -q '0 open pull requests' <<<"$out"; then echo "ok   $n: a lane with no open pull request still fails by name"; else echo "FAIL $n: lane without a PR: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
 }
