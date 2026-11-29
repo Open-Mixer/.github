@@ -325,7 +325,7 @@ jobs:
           vouch: 'false'
 
       - id: commit
-        name: The commit is on the default branch
+        name: The commit is on the default branch or devel
         env:
           RPM_COMMIT: ${{ steps.rpm.outputs.commit }}
           DEB_COMMIT: ${{ steps.deb.outputs.commit }}
@@ -358,8 +358,15 @@ jobs:
           fi
           # a real build keeps short=real (the jobs below collect it by that name) and is promoted at the run's commit
           [ "$real" = true ] || full=$(git rev-parse --verify --quiet "$short^{commit}") || { echo "::error::$GITHUB_REPOSITORY has no commit $short"; exit 1; }
-          git merge-base --is-ancestor "$full" "origin/$DEFAULT_BRANCH" ||
-            { echo "::error::$full is not on $DEFAULT_BRANCH of $GITHUB_REPOSITORY: a staged build of a commit that never landed is not promoted"; exit 1; }
+          # landed = on the default branch or on devel, the lane base (2026-11-29, owner: main is the default branch, and a
+          # merge to devel is what stages a build, so main need not hold the commit yet)
+          landed=
+          for b in "$DEFAULT_BRANCH" devel; do
+            git rev-parse -q --verify "origin/$b^{commit}" >/dev/null || continue
+            if git merge-base --is-ancestor "$full" "origin/$b"; then landed=$b; break; fi
+          done
+          [ -n "$landed" ] ||
+            { echo "::error::$full is on neither $DEFAULT_BRANCH nor devel of $GITHUB_REPOSITORY: a staged build of a commit that never landed is not promoted"; exit 1; }
           if at=$(git rev-parse --verify --quiet "refs/tags/v$VERSION^{commit}"); then
             [ "$at" = "$full" ] || { echo "::error::v$VERSION is on $at, and the staged build is of $full"; exit 1; }
           fi
