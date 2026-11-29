@@ -27,7 +27,9 @@ import time
 from datetime import datetime, timedelta, timezone
 
 STALE_DAYS = 7
-EXEMPT = (re.compile(r'^main$'), re.compile(r'^openmixer-v'), re.compile(r'^release/'), re.compile(r'^settle/'), re.compile(r'^gh-pages$'))
+# the channel branches devel, testing and staging too: main is the default branch (2026-11-29, owner), so they are no longer
+# exempt as the default
+EXEMPT = tuple(re.compile(p) for p in (r'^main$', r'^(devel|testing|staging)$', r'^openmixer-v', r'^release/', r'^settle/', r'^gh-pages$'))
 NAME_REF = re.compile(r'(?:#|issue-)[0-9]+|(?:^|[/_-])[0-9]+(?=$|[/_-])', re.I)
 MSG_REF = re.compile(r'(?<![A-Za-z0-9_/])(?:(?:Open-Mixer|FreeREAC)/[A-Za-z0-9._-]+)?#[0-9]+(?![A-Za-z0-9_])')
 

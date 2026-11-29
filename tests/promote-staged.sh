@@ -211,4 +211,21 @@ sab "a publish without the signature check" "s/^          out: promote\/rpm$/&\n
 sab "a release job that creates the tag" 's/^      - uses: Open-Mixer\/.github\/.github\/actions\/changelog@openmixer-v1$/      - run: gh api repos\/x\/git\/refs -f ref=refs\/tags\/v1\n&/'
 sab "a publish outside the channel's group" "s/target-repo }}-live/target-repo }}-other/"
 sab "a find job that skips the default branch check" '/merge-base --is-ancestor/d'
+# 2026-11-29 (owner): main is the default branch and a merge to devel is what stages a build: the commit step promotes a
+# commit on devel that main does not hold yet, and still refuses one on neither (a lane commit that never landed)
+g() { git -C "$t/landed" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+git init -q -b main "$t/landed"; g commit -q --allow-empty -m base; g update-ref refs/remotes/origin/main HEAD
+g checkout -q -b devel; g commit -q --allow-empty -m on-devel; dev=$(g rev-parse --short=7 HEAD); g update-ref refs/remotes/origin/devel HEAD
+g checkout -q -b lane/x; g commit -q --allow-empty -m on-a-lane; lane=$(g rev-parse --short=7 HEAD)
+python3 -I - "$wf" > "$t/commit-step.sh" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+print([x for x in d["jobs"]["find"]["steps"] if x.get("id") == "commit"][0]["run"])
+PY
+cstep() { (cd "$t/landed" && : > "$t/cout" && env -i PATH="$PATH" HOME="$t" RPM_COMMIT="$1" DEB_COMMIT="$1" VERSION=9.9.9 DEFAULT_BRANCH=main GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$t/cout" bash -e "$t/commit-step.sh"); }
+cstep "$dev" > "$t/c.out" 2>&1 || fail "a staged build of a devel commit, main the default, is refused: $(cat "$t/c.out")"
+grep -q "^commit=$(g rev-parse "$dev")$" "$t/cout" || fail "the devel commit is not the promoted commit"
+if cstep "$lane" > "$t/c.out" 2>&1; then fail "a staged build of a commit on no landed branch is promoted"; fi
+grep -q 'is on neither main nor devel' "$t/c.out" || fail "the refusal does not name both branches: $(cat "$t/c.out")"
+ok "commit step: a devel commit is promoted though main is the default; a commit on neither is refused by name"
 echo "promote-staged: all passed"

@@ -98,8 +98,9 @@ jobs:
           pr = prs[0]
           if pr["head"]["repo"]["full_name"] != repo or pr["head"]["repo"].get("fork") or pr["head"]["ref"] != ref:
               refuse("the pull request of %s is not from this repository's own branch" % ref)
-          if pr["base"]["ref"] != e["DEFAULT_BRANCH"]:
-              refuse("the pull request of %s targets %s, not %s" % (ref, pr["base"]["ref"], e["DEFAULT_BRANCH"]))
+          # the default branch, or devel: the lane base (2026-11-29, owner: main is the default and lane PRs target devel)
+          if pr["base"]["ref"] not in (e["DEFAULT_BRANCH"], "devel"):
+              refuse("the pull request of %s targets %s, not %s or devel" % (ref, pr["base"]["ref"], e["DEFAULT_BRANCH"]))
           open(e["GITHUB_OUTPUT"], "a").write("head-sha=%s\n" % pr["head"]["sha"])
           print("langpacks fill: %s is the head of open pull request #%d" % (ref, pr["number"]))
           PYEOF
