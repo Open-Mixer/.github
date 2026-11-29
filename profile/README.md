@@ -17,7 +17,7 @@ and install by name; a dash means the piece does not ship in that form.
 |---|---|---|---|---|---|
 | [plugin-hostd](https://github.com/Open-Mixer/plugin-hostd) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/plugin-hostd?sort=semver&label=)](https://github.com/Open-Mixer/plugin-hostd/releases/latest) | CLAP and LV2 plugins, each format in a native host, in worker processes behind one mod-host socket; a crash restarts only that worker | `plugin-hostd` | `plugin-hostd` | - |
 | [plugin-hostd-protocol](https://github.com/Open-Mixer/plugin-hostd-protocol) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/plugin-hostd-protocol?sort=semver&label=)](https://github.com/Open-Mixer/plugin-hostd-protocol/releases/latest) | the plugin-hostd protocol as a small C library: a superset of mod-host's text protocol, so any mod-host client works unchanged, with the verb table and its grammar | `plugin-hostd-protocol`, `plugin-hostd-protocol-devel`, `plugin-hostd-protocol-contract` | `libplugin-hostd-protocol0`, `libplugin-hostd-protocol-dev`, `plugin-hostd-protocol-contract` | - |
-| [omx-clap-core](https://github.com/Open-Mixer/omx-clap-core) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/omx-clap-core?sort=semver&label=)](https://github.com/Open-Mixer/omx-clap-core/releases/latest) | `omx-clap-host`, a headless CLAP and LV2 host that speaks mod-host's protocol, one JACK client per plugin; the CLAP hosting library; the LV2 adapter library | `omx-clap-host`, `omx-clap-libs`, `omx-clap-devel`, `omx-clap-contract`, `omx-clap-lv2-devel` | `omx-clap-host`, `libomx-clap-dev`, `libomx-clap-lv2-dev` | - |
+| [omx-clap-core](https://github.com/Open-Mixer/omx-clap-core), shipped as the `omx-clap` packages | [![release](https://img.shields.io/github/v/tag/Open-Mixer/omx-clap-core?sort=semver&label=)](https://github.com/Open-Mixer/omx-clap-core/releases/latest) | `omx-clap-host`, a headless CLAP and LV2 host that speaks mod-host's protocol, one JACK client per plugin; the CLAP hosting library; the LV2 adapter library. The former `omx-clap-core` packages are replaced on upgrade | `omx-clap-host`, `omx-clap-libs`, `omx-clap-devel`, `omx-clap-contract`, `omx-clap-lv2-devel` | `omx-clap-host`, `libomx-clap1`, `libomx-clap-dev`, `omx-clap-contract`, `libomx-clap-lv2-dev` | - |
 | [omx-panel](https://github.com/Open-Mixer/omx-panel) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/omx-panel?sort=semver&label=)](https://github.com/Open-Mixer/omx-panel/releases/latest) | a panel for any LV2 or CLAP plugin without drawing one: MOD GUI, controller pages, host layout | `omx-panel` | `omx-panel` | `@openmixer/omx-panel` |
 | [omx-plugins](https://github.com/Open-Mixer/omx-plugins) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/omx-plugins?sort=semver&label=)](https://github.com/Open-Mixer/omx-plugins/releases/latest) | our own effects as CLAP and LV2 plugins | `omx-plugins`, `omx-plugins-clap`, `omx-plugins-lv2` | `omx-plugins` | - |
 | [omx-dsp](https://github.com/Open-Mixer/omx-dsp) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/omx-dsp?sort=semver&label=)](https://github.com/Open-Mixer/omx-dsp/releases/latest) | the DSP kernels the plugins and the console share, a C library | `omx-dsp-devel` | `libomxdsp-dev` | - |
@@ -30,6 +30,15 @@ and install by name; a dash means the piece does not ship in that form.
 | [libsurface](https://github.com/Open-Mixer/libsurface) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/libsurface?sort=semver&label=)](https://github.com/Open-Mixer/libsurface/releases/latest) | the device behaviour every motorised control surface shares (motor faders that never fight the hand, touch, banking, repaint, meters), a C library with a Control&#124;24 module over libdiginet and a Mackie module over libmackie | `libsurface`, `libsurface-devel`, `libsurface-diginet`, `libsurface-diginet-devel`, `libsurface-mackie`, `libsurface-mackie-devel`, `surface-c24` | `libsurface0`, `libsurface-dev`, `libsurface-diginet0`, `libsurface-diginet-dev`, `libsurface-mackie0`, `libsurface-mackie-dev`, `surface-c24` | - |
 | [libmackie](https://github.com/Open-Mixer/libmackie) | [![release](https://img.shields.io/github/v/tag/Open-Mixer/libmackie?sort=semver&label=)](https://github.com/Open-Mixer/libmackie/releases/latest) | Mackie Control and HUI byte for byte: the MCU codec for an X-Touch or any MCU surface, a C library with no I/O | `libmackie`, `libmackie-devel` | `libmackie0`, `libmackie-dev` | - |
 | [mod-host](https://github.com/Open-Mixer/mod-host) and the protocol library | [![release](https://img.shields.io/github/v/tag/Open-Mixer/mod-host?sort=semver&label=)](https://github.com/Open-Mixer/mod-host/releases/latest) | the plugin host most of the above can drive. [A branch of our fork](https://github.com/Open-Mixer/mod-host/tree/openmixer) carries what we offer upstream; each change is an open [pull request upstream](https://github.com/mod-audio/mod-host/pulls) and the packages carry it until upstream releases | `mod-host`, `mod-host-protocol` | `libmod-host-protocol-dev` | - |
+
+## In production today
+
+What the production channel serves today (2026-11-29), on Fedora 45 and Debian trixie: omx-contract 0.24.3,
+omx-dsp 0.34.6, plugin-hostd-protocol 0.22.1, plugin-db 0.5.3, omx-panel 0.17.4 and omx-clap 0.36.0; on Fedora 45 also
+libdiginet 0.1.10, libsurface 0.2.3, libmackie 0.1.2 and mod-host 0.10.11. In testing ([Channels](#channels)):
+plugin-hostd 0.22.4, omx-plugins 0.22.5, plugin-qualify 0.22.1 and libdiginet 0.1.11; each reaches production once
+the machines using it have run it without errors. The badges above show each piece's newest tag, which can be ahead of
+both.
 
 ## REAC
 
@@ -51,6 +60,8 @@ chain's LV2 and CLAP plugins through plugin-hostd, with the plugin menus ordered
 [plugin-qualify](https://github.com/Open-Mixer/plugin-qualify) records. Those records, one set per machine class (a
 ZynthianOS Vangelis image on a Raspberry Pi 5, Fedora 44 on x86-64), are plugin-db's qualification layer, in
 [plugin-db-qualification](https://github.com/Open-Mixer/plugin-db-qualification).
+
+How to install it on a Zynthian, and what it adds there: https://www.openmixer.org/docs/zynthian/
 
 Repository, package and pkg-config names of every piece:
 https://www.openmixer.org/docs/plugins-names/
