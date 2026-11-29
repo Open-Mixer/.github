@@ -26,7 +26,7 @@
 #            requirement on its path is held by such a binary is reported, not red; any other breakage stays red.
 #            A same-pass name the channel does not serve yet but the staging channel beside it does (read for its names
 #            alone) is reported; a name in neither is red (a misspelling).
-# Usage: tests/channel-installability.sh [ceiling|deb_cells|deb|deb_source|deb_release_package|deb_unbuilt|deb_dryrun_version|rpm|rpm_source|rpm_quick|one_channel_deb|one_channel_rpm]...   (no argument: ceiling, then each arm whose tools exist)
+# Usage: tests/channel-installability.sh [ceiling|deb_cells|deb|deb_source|deb_release_package|deb_release_self|deb_unbuilt|deb_dryrun_version|rpm|rpm_source|rpm_quick|one_channel_deb|one_channel_rpm]...   (no argument: ceiling, then each arm whose tools exist)
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 gate=$here/.github/actions/channel-installability/gate.py
@@ -276,6 +276,7 @@ arm_deb() {
   expect 2 'could not take the measurement' 'deb: an index that cannot be read is not a pass' -- \
     deb --channel "$d/nowhere" --suite bookworm --arch amd64 --bg "$d/bg" --new-index "$d/lib-patch"
   arm_deb_source
+  arm_deb_release_package
 }
 
 # SAME-PASS NAMES ARE SOURCES (plugin-hostd-protocol 0.6.0 dry run, 2026-11-19): the list named omx-clap-core, plugin-hostd and
@@ -730,6 +731,51 @@ arm_deb_release_package() {
   grep -m1 -A12 'actions/channel-installability@' "$p/workflows/channel-installability.yml" | grep -qF 'release-package: ${{ inputs.release-package }}' \
     && ok 'deb release package: the reusable channel-installability.yml passes it to the action' \
     || bad 'deb release package: the reusable channel-installability.yml does not pass it to the action'
+  arm_deb_release_self
+}
+
+# THE RELEASE PACKAGE THAT DROPS A SUITE MUST BE JUDGED BY ITS OWN SOURCES. openmixer-release 1-13 ships trixie alone,
+# but the gate read the suites from the PUBLISHED 1-11, which still names bookworm, and asked the channel for
+# debian/bookworm/Packages: a 404, exit 2 (release-package.yml run 46229825144), so the package that removes bookworm
+# could never publish. When the set being released carries the release package itself, its new sources are the suites.
+arm_deb_release_self() {
+  command -v dose-debcheck >/dev/null || { bad 'deb release self: dose-debcheck is not installed (apt-get install dose-distcheck)'; return; }
+  command -v dpkg-deb >/dev/null || { bad 'deb release self: dpkg-deb is not installed (dpkg-dev)'; return; }
+  local d=$t/relself
+  mkdir -p "$d/chan/debian/trixie" "$d/self/trixie" "$d/other/trixie"
+  { stanza libc6 2.41-12 amd64; } > "$d/bg"
+  # the channel serves trixie alone: debian/bookworm/Packages is gone, as on www.openmixer.org
+  { stanza openmixer-release 1-11 all; stanza libreac1 1.9.0 amd64 'libc6 (>= 2.34)'; } > "$d/chan/debian/trixie/Packages"
+  # relpkg <dir> <version> <suite>...: an openmixer-release of that version shipping one sources file per suite
+  relpkg() {
+    local root=$1 v=$2 s; shift 2
+    mkdir -p "$root/DEBIAN" "$root/usr/share/openmixer-release"
+    printf 'Package: openmixer-release\nVersion: %s\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' "$v" > "$root/DEBIAN/control"
+    for s in "$@"; do
+      printf 'Types: deb\nURIs: https://example.org/deb/debian/%s/\nSuites: ./\n' "$s" > "$root/usr/share/openmixer-release/openmixer-$s.sources"
+    done
+  }
+  relpkg "$d/build/published" 1-11 bookworm trixie
+  relpkg "$d/build/new" 1-13 trixie
+  dpkg-deb -b "$d/build/published" "$d/chan/openmixer-release.deb" >/dev/null
+  dpkg-deb -b "$d/build/new" "$d/self/trixie/openmixer-release_1-13_all.deb" >/dev/null
+  # the published package names bookworm and trixie, the new one trixie: the suites judged are ['trixie']
+  expect 0 'debian/trixie: 2 published, 1 new (openmixer-release)' \
+    'deb release self: a set carrying the release package reads the suites from its NEW sources' -- \
+    deb --channel "$d/chan" --arch amd64 --bg "$d/bg" --new-dir "$d/self"
+  grep -qF 'suites from the new openmixer-release 1-13 of this set: trixie' "$t/out" \
+    && ok 'deb release self: ... and says it read them from the new package' \
+    || bad 'deb release self: the output does not say the suites came from the new package'
+  grep -qF 'debian/bookworm' "$t/out" && bad 'deb release self: ... and still asks for the suite the new package drops' \
+    || ok 'deb release self: ... and never asks for the bookworm it drops'
+  # control: a set WITHOUT the release package still reads the published one, which names bookworm, so the gate asks for
+  # debian/bookworm/Packages and the channel answers 404: the new path is taken only when the package is in the set
+  mkdir -p "$d/build/lib/DEBIAN"
+  printf 'Package: libreac1\nVersion: 1.9.1\nArchitecture: amd64\nDepends: libc6 (>= 2.34)\nMaintainer: t <t@t>\nDescription: t\n' > "$d/build/lib/DEBIAN/control"
+  dpkg-deb -b "$d/build/lib" "$d/other/trixie/libreac1_1.9.1_amd64.deb" >/dev/null
+  expect 2 'debian/bookworm/Packages could not be read' \
+    'deb release self: a set without the release package still reads the published suites (control)' -- \
+    deb --channel "$d/chan" --arch amd64 --bg "$d/bg" --new-dir "$d/other"
 }
 
 arm_deb_cells() {
