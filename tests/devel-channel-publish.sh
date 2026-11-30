@@ -15,8 +15,11 @@
 #     over 10, pin 650 over 600) and never wave-b's higher one; without the devel channel it takes staging's again;
 #   - add-staging.sh with a wave never published adds nothing and says so (a wave's first line).
 #   - a BASE wave (add-staging.sh BASE=true, a wave one step behind another): wave-b added as wave-a's base sits below
-#     wave-a's own tree and above staging (rpm priority 7: wave-a's 3.15.0 over wave-b's higher 3.16.0, and wave-b's over
-#     staging's without wave-a; deb: under the devel pin, above staging); a base never published is skipped, said so.
+#     wave-a's own tree and RANKS WITH STAGING BY VERSION (rpm priority 10, staging's: wave-a's 3.15.0 over wave-b's
+#     higher 3.16.0, wave-b's 3.16.0 over staging's 3.14.0 without wave-a; deb: staging's pin raised to the devel pin 650
+#     beside it), so a base never outranks a HIGHER version in staging: staging's omx-old 2.1.0 over the base's 2.0.0
+#     (devel wave n4, 2026-11-30: libplugin-qualification-db0 0.1.4 from a base won over staging's 0.1.5 at apt pin 650
+#     over 600, zynthian-ui/sys arm64 red); a base never published is skipped, said so.
 #   - add-staging.sh with a wave published, but for no index of this machine (forky, outside the wave's skeleton), adds
 #     nothing and says so: the job reads staging (.github#331).
 # Sabotage: channel-level.sh joining the devel tree without its devel/<wave>/ prefix makes the first arm red.
@@ -82,6 +85,8 @@ rpm)
     cp "$(mkpkg omx-lib 3.13.0 1.fc45)" "$work/real/"
     cp "$(mkpkg omx-lib 3.14.0 1.fc45)" "$work/staged/"
     cp "$(mkpkg omx-lib 3.16.0 1.fc45)" "$work/wave-b/"
+    # omx-old: staging 2.1.0, the base wave-b BELOW it at 2.0.0 (devel wave n4, 2026-11-30)
+    cp "$(mkpkg omx-old 2.1.0 1.fc45)" "$work/staged/"; cp "$(mkpkg omx-old 2.0.0 1.fc45)" "$work/wave-b/"
     cp "$(mkpkg omx-lib 3.15.0 1.fc45)" "$work/wave-a/"
     pt=$actions/publish-rpms/publish-tree.sh
     "$pt" "$ch/rpm" "$work/real" "$NEW_ID" >/dev/null
@@ -100,6 +105,7 @@ deb)
     cp "$(mkdeb omx-lib 3.13.0)" "$work/real/trixie/"
     cp "$(mkdeb omx-lib 3.14.0)" "$work/staged/trixie/"
     cp "$(mkdeb omx-lib 3.16.0)" "$work/wave-b/trixie/"
+    cp "$(mkdeb omx-old 2.1.0)" "$work/staged/trixie/"; cp "$(mkdeb omx-old 2.0.0)" "$work/wave-b/trixie/"
     cp "$(mkdeb omx-lib 3.15.0)" "$work/wave-a/trixie/"
     pt=$actions/publish-debs/publish-tree.sh
     "$pt" "$ch/deb" "$work/real" "$NEW_ID" >/dev/null
@@ -202,7 +208,6 @@ if [ "$kind" = rpm ]; then
     # wave-b as wave-a's BASE: below wave-a's own tree, above staging
     mv "$work/openmixer-devel.repo" /etc/yum.repos.d/
     out=$(BASE_URL=$base LEVEL=devel/wave-b BASE=true "$actions/add-openmixer/add-staging.sh")
-    grep -q 'priority 7' <<< "$out" || fail "the base wave was not added at priority 7: $out"
     grep -qx '\[openmixer-base-wave-b\]' /etc/yum.repos.d/openmixer-base-wave-b.repo 2>/dev/null || fail "no openmixer-base-wave-b repository: $(ls /etc/yum.repos.d)"
     grep -q 'devel/wave-a' /etc/yum.repos.d/openmixer-devel.repo || fail "adding a base replaced the wave's own devel repository"
     q makecache --refresh >/dev/null; q install omx-lib >/dev/null
@@ -212,8 +217,13 @@ if [ "$kind" = rpm ]; then
     mv /etc/yum.repos.d/openmixer-devel.repo "$work/"
     q makecache --refresh >/dev/null; q install omx-lib >/dev/null
     got=$(rpm -q --qf '%{VERSION}' omx-lib); repo=$(dnf -q repoquery --installed --qf '%{from_repo}' omx-lib)
-    case "$got $repo" in "3.16.0 "openmixer-base-wave-b*) ;; *) fail "with the base wave-b above staging the client took omx-lib $got from $repo, not wave-b's 3.16.0" ;; esac
+    case "$got $repo" in "3.16.0 "openmixer-base-wave-b*) ;; *) fail "with the base wave-b beside staging the client took omx-lib $got from $repo, not wave-b's higher 3.16.0" ;; esac
     q remove omx-lib >/dev/null
+    q install omx-old >/dev/null
+    got=$(rpm -q --qf '%{VERSION}' omx-old); repo=$(dnf -q repoquery --installed --qf '%{from_repo}' omx-old)
+    case "$got $repo" in "2.1.0 "openmixer-staging*) ;; *) fail "the base wave-b outranked staging's HIGHER omx-old: the client took $got from $repo, not staging's 2.1.0" ;; esac
+    q remove omx-old >/dev/null
+    grep -q 'priority 10' <<< "$out" || fail "the base wave was not added at staging's priority 10: $out"
     rm -f /etc/yum.repos.d/openmixer-base-wave-b.repo
 else
     # a container an earlier test of the job used: what it installed or added is gone first
@@ -242,6 +252,9 @@ else
     apt-get update -qq -o APT::Update::Error-Mode=any
     cand=$(apt-cache policy omx-lib | awk '/Candidate:/ {print $2}')
     [ "$cand" = 3.16.0 ] || fail "with the base wave-b the candidate is omx-lib $cand, not wave-b's 3.16.0: $(apt-cache policy omx-lib)"
+    cand=$(apt-cache policy omx-old | awk '/Candidate:/ {print $2}')
+    [ "$cand" = 2.1.0 ] || fail "the base wave-b outranked staging's HIGHER omx-old: the candidate is $cand, not staging's 2.1.0: $(apt-cache policy omx-old)"
+    grep -q 'staging ranked with the base waves (pin 650)' <<< "$out" || fail "the base did not say staging's pin was raised: $out"
     rm -f /etc/apt/sources.list.d/openmixer-base-wave-b.sources /etc/apt/preferences.d/openmixer-devel.pref
     apt-get update -qq
 fi

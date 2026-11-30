@@ -40,9 +40,12 @@
 # BASE=true with LEVEL=devel/<wave> adds that wave as a BASE of the wave being built (a wave one step behind another,
 # devel-chain.sh DC_BASE_CHANNEL, the repository's OMX_DEVEL_BASE): below the wave's own tree and above staging, the
 # same rules otherwise (never published, or no index for this machine: skipped with a notice). dnf:
-# /etc/yum.repos.d/openmixer-base-<wave>.repo, ids openmixer-base-<wave> and openmixer-base-<wave>-noarch, priority=7.
-# apt: /etc/apt/sources.list.d/openmixer-base-<wave>.sources under the devel pin (its index is labelled OpenMixer-Devel
-# too, pin 650): apt orders the two by version, and a wave's line raises its version above its base's.
+# /etc/yum.repos.d/openmixer-base-<wave>.repo, ids openmixer-base-<wave> and openmixer-base-<wave>-noarch, priority=10,
+# STAGING'S: dnf takes the higher version of the two. apt: /etc/apt/sources.list.d/openmixer-base-<wave>.sources under
+# the devel pin (its index is labelled OpenMixer-Devel too, pin 650), and staging's pin raised to that same 650 when it
+# was added: apt orders staging and the bases by version. A BASE NEVER OUTRANKS A HIGHER VERSION IN STAGING (devel wave n4,
+# 2026-11-30: a base's libplugin-qualification-db0 0.1.4 won over staging's 0.1.5 at pin 650 over 600). The wave's own
+# tree stays above both (priority 5; its lines raise their versions above staging's and their bases').
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 level=${LEVEL:-staging}
@@ -111,7 +114,7 @@ if command -v dnf >/dev/null; then
     repo=$("$here/../publish-rpms/channel-level.sh" repo-file "$level" "$(mktemp -d)")
     # a base wave: the devel tree's file under its own ids, below the wave's own (5) and above staging (10)
     rename=()
-    [ "$name" != "openmixer-base-${wave:-}" ] || rename=(-e "s|^\[openmixer-devel|[$name|" -e 's|^priority=5$|priority=7|' -e "s|^name=OpenMixer devel|name=OpenMixer base|")
+    [ "$name" != "openmixer-base-${wave:-}" ] || rename=(-e "s|^\[openmixer-devel|[$name|" -e 's|^priority=5$|priority=10|' -e "s|^name=OpenMixer devel|name=OpenMixer base|")
     sed "${rename[@]}" -e "s|https://www.openmixer.org/|$base/|" "$repo" > "/etc/yum.repos.d/$name.repo"
     chmod 644 "/etc/yum.repos.d/$name.repo"
     echo "added $base/$path/rpm ($name, $name-noarch, priority $(sed -n 's/^priority=//p' "/etc/yum.repos.d/$name.repo" | head -1))"
@@ -126,6 +129,13 @@ else
     sed -e "s|@SUITE@|$suite|" -e "s|@WAVE@|${wave:-}|" -e "s|https://www.openmixer.org/|$base/|" "$src/$file.sources.in" \
         > "/etc/apt/sources.list.d/$name.sources"
     install -D -m 644 "$src/$file.pref" "/etc/apt/preferences.d/$file.pref"
+    # a base ranks with staging by version: staging's pin raised to the devel pin (one place: the devel pin file's value)
+    sp=/etc/apt/preferences.d/openmixer-staging.pref
+    if [ "$name" = "openmixer-base-${wave:-}" ] && [ -f "$sp" ]; then
+        dp=$(sed -n 's/^Pin-Priority: //p' "$src/$file.pref")
+        sed -i "s/^Pin-Priority: .*/Pin-Priority: $dp/" "$sp"
+        echo "add-staging: staging ranked with the base waves (pin $dp): apt takes the higher version of the two"
+    fi
     chmod 644 "/etc/apt/sources.list.d/$name.sources"
     echo "added $base/$path/deb/debian/$suite (pinned $(sed -n 's/^Pin-Priority: //p' "$src/$file.pref"))"
 fi

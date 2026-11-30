@@ -24,7 +24,7 @@ description: Add the OpenMixer repository to a Fedora or Debian container by ins
 # a wave's builds, install checks and boxes read what the wave published, then staging, then the real channel, and never
 # another wave's tree. A wave's tree never published yet (its first line) is skipped with a notice.
 # With devel-base too (space-separated <wave> or devel/<wave>, a wave one step behind another: devel-chain.sh
-# DC_BASE_CHANNEL), each base wave's tree is added below the wave's own and above staging (dnf priority 7; add-staging.sh
+# DC_BASE_CHANNEL), each base wave's tree is added below the wave's own and ranked with staging by version (dnf priority 10, staging's; apt: staging's pin raised to the devel pin; add-staging.sh
 # BASE=true), skipped with a notice when it was never published or has been promoted away. devel-base needs devel-channel.
 
 inputs:
@@ -47,7 +47,7 @@ inputs:
     description: "a wave's name, <wave> or devel/<wave> ([a-z0-9-]+): adds the devel channel of that wave above staging (priority 5 / pin 650), and staging with it; empty adds none"
     default: ''
   devel-base:
-    description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and above staging (priority 7); needs devel-channel"
+    description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and ranked with staging by version (priority 10, staging's; a base never outranks a higher version in staging); needs devel-channel"
     default: ''
 
 runs:
