@@ -171,8 +171,8 @@ def import_signing_key(env):
 
 
 def kept_ref(ref, default=""):
-    """a branch the fill never pushes to: the repository's default branch, main, openmixer-v*, release/*, settle/*"""
-    return bool(ref) and (ref == default or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/")))
+    """a branch the fill never pushes to: the repository's default branch, main, openmixer-v*, release/*, settle/*, wave-verify/*"""
+    return bool(ref) and (ref == default or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/", "wave-verify/")))
 
 
 def main(argv):
@@ -211,7 +211,7 @@ def main(argv):
         if not env.get("GITHUB_HEAD_REF"):
             why.append("this is not a pull request's branch to push to")
         elif kept_ref(env["GITHUB_HEAD_REF"], env.get("DEFAULT_BRANCH", "")):
-            why.append("%s is the default branch or a kept name (main, openmixer-v*, release/*, settle/*): the fill never commits to it" % env["GITHUB_HEAD_REF"])
+            why.append("%s is the default branch or a kept name (main, openmixer-v*, release/*, settle/*, wave-verify/*): the fill never commits to it" % env["GITHUB_HEAD_REF"])
         if not (env.get("SIGNING_KEY_ID") or env.get("SIGNING_KEY")):
             why.append("no signing key (the organisation secret OPENMIXER_CI_SIGNING_KEY, passed as signing-key)")
         elif not shutil.which("gpg"):
