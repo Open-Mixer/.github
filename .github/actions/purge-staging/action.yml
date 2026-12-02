@@ -16,7 +16,10 @@ description: Empty the staging channel of a release wave (staging/rpm or staging
 #
 # With tree: production (default staging) the drop works on the real trees, <channel>/rpm and <channel>/deb, in place of
 # staging/<kind>, the same way: exact name@version, the same refusals, only the touched metadata made again and signed,
-# pushed like a publish, and staging is then never written. It is for one job (owner ruling 2026-12-02): a version of an
+# and staging is then never written. THIS ACTION NEVER PUSHES PRODUCTION: its pushes are the literal staging/<kind> and
+# are skipped for tree: production, which leaves the signed checkout in build/channel for its caller. Only the drop job
+# of drop-production.yml pushes it, through channel-push, under the exact tag condition (publish only by tagging,
+# tests/publish-only-by-tag.sh); a dispatch of that workflow is the dry run. It is for one job (owner ruling 2026-12-02): a version of an
 # older scheme that outranks a package's current 0.M.m line (a date version, 2026110902) leaves the channel, never an
 # Epoch. So production refuses, by name and before anything is written, an entry whose version is of a current line:
 # only a major of 1 or more (a date version of 8 digits or more is one) may go, unless drop-current-line is 'true'. A
@@ -156,26 +159,26 @@ runs:
 
     - id: push-rpm
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
-      if: inputs.sign == 'true' && inputs.kind == 'rpm'
+      if: inputs.sign == 'true' && inputs.kind == 'rpm' && inputs.tree == 'staging'
       with:
         publish-token: ${{ inputs.publish-token }}
         site-gpg-key: ${{ inputs.site-gpg-key }}
         channel: ${{ inputs.channel }}
         branch: ${{ inputs.branch }}
         tag: ${{ inputs.reason }}
-        what: ${{ inputs.tree == 'production' && 'rpm' || 'staging/rpm' }}
+        what: staging/rpm
         # a lost race repeats the drop (no check: the other kind's job may have pushed) or the purge on the new tip
-        rebuild: 'if [ -n "$STAGING_DROP" ]; then DROP_TREE="$DROP_TREE" DROP_CURRENT_LINE="$DROP_CURRENT_LINE" "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
+        rebuild: 'if [ -n "$STAGING_DROP" ]; then "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
 
     - id: push-deb
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
-      if: inputs.sign == 'true' && inputs.kind == 'deb'
+      if: inputs.sign == 'true' && inputs.kind == 'deb' && inputs.tree == 'staging'
       with:
         publish-token: ${{ inputs.publish-token }}
         site-gpg-key: ${{ inputs.site-gpg-key }}
         channel: ${{ inputs.channel }}
         branch: ${{ inputs.branch }}
         tag: ${{ inputs.reason }}
-        what: ${{ inputs.tree == 'production' && 'deb' || 'staging/deb' }}
+        what: staging/deb
         # a lost race repeats the drop (no check: the other kind's job may have pushed) or the purge on the new tip
-        rebuild: 'if [ -n "$STAGING_DROP" ]; then DROP_TREE="$DROP_TREE" DROP_CURRENT_LINE="$DROP_CURRENT_LINE" "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
+        rebuild: 'if [ -n "$STAGING_DROP" ]; then "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'

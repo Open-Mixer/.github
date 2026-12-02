@@ -17,8 +17,11 @@
 #   - that metadata is signed again, verifies (deb: keeps its Label and Changelogs), lists the kept versions only;
 #   - the guard: an entry of the current line (foo@0.1.1) is refused by name, in the check and in the drop, and nothing
 #     is written; DROP_CURRENT_LINE=true lifts it (the check passes);
-#   - the wiring: the workflow and the action take tree (default staging) and drop-current-line, the action refuses a
-#     production purge with no drop, and pushes <kind> (not staging/<kind>) for production.
+#   - the list of a drop-production-<n> tag is its annotated message (tools/production-drop-list.sh): entries and the
+#     override read; a lightweight tag, a line of prose, a message with no entry refused;
+#   - the wiring: the action takes tree (default staging) and drop-current-line, refuses a production purge with no drop,
+#     and never pushes production (its pushes are the literal staging/<kind>); drop-production.yml plans on a dispatch
+#     and a tag, and its drop job, under the exact tag condition, is the one that pushes rpm/ or deb/.
 # Sabotage, each must turn this test red: the guard taken out; DROP_TREE ignored (staging written in its place).
 #
 #   production-drop.sh rpm|deb     rpm: rpm-build rpm-sign createrepo_c python3-rpm gnupg2 zstd diffutils; deb: apt-utils gnupg gpgv dpkg-dev
@@ -172,38 +175,64 @@ if [ -f "$work/cells.before" ]; then
     ok "$kind: cells.tsv loses the dropped rows only"
 fi
 
-# ---- the wiring: tree and drop-current-line reach the action; a production purge is refused; production pushes <kind>
+# ---- the tag's list: the annotated message of drop-production-<n> is the list (tools/production-drop-list.sh)
+lt=$work/tags
+git init -q "$lt" && git -C "$lt" -c user.name=t -c user.email=t@example.org commit -q --allow-empty -m base
+tagit() { git -C "$lt" -c user.name=t -c user.email=t@example.org tag "$@"; }
+tagit -a drop-production-1 -m 'the date records' -m "foo@$D, foo-data@$D"$'\n'"bar@2026111001"
+out=$("$here/tools/production-drop-list.sh" "$lt" drop-production-1) || fail "the list of an annotated tag was refused"
+[ "$out" = "drop=foo@$D,foo-data@$D,bar@2026111001"$'\n'"drop-current-line=false" ] || fail "the tag's list reads: $out"
+tagit -a drop-production-2 -m 'a 0.x by decision' -m 'foo@0.1.1' -m 'drop-current-line: true'
+out=$("$here/tools/production-drop-list.sh" "$lt" drop-production-2) || fail "the list with the override was refused"
+[ "$out" = $'drop=foo@0.1.1\ndrop-current-line=true' ] || fail "the tag's override reads: $out"
+tagit drop-production-3
+! "$here/tools/production-drop-list.sh" "$lt" drop-production-3 2> "$work/log" > /dev/null && grep -q 'not an annotated tag' "$work/log" ||
+    fail "a lightweight tag (the commit's message) was read as a list"
+tagit -a drop-production-4 -m 'prose' -m "foo@$D and also this"
+! "$here/tools/production-drop-list.sh" "$lt" drop-production-4 2> "$work/log" > /dev/null && grep -q "refused line" "$work/log" ||
+    fail "a line of prose was read as entries"
+tagit -a drop-production-5 -m 'subject only'
+! "$here/tools/production-drop-list.sh" "$lt" drop-production-5 2> "$work/log" > /dev/null && grep -q 'names no name@version' "$work/log" ||
+    fail "a message with no entry passed"
+ok "$kind: a drop-production tag's annotated message is the list (and its override); a lightweight tag, prose, no entry refused"
+
+# ---- the wiring: the action never pushes production; drop-production.yml pushes it from its tag job alone
 if [ -z "${PRODUCTION_DROP_ACTIONS:-}" ]; then
-    python3 -I - "$here" <<'PY' || fail "the purge-staging wiring of the production drop is not as this test proves it"
+    python3 -I - "$here" <<'PY2' || fail "the wiring of the production drop is not as this test proves it"
 import sys, yaml
 root = sys.argv[1]
-wf = yaml.safe_load(open(f"{root}/.github/workflows/purge-staging.yml"))
-on = wf.get("on", wf.get(True))
-for trigger in ("workflow_dispatch", "workflow_call"):
-    i = on[trigger]["inputs"]
-    assert i["tree"]["default"] == "staging", f"{trigger} has no tree input defaulting to staging"
-    assert i["drop-current-line"]["default"] is False, f"{trigger} has no drop-current-line input defaulting to false"
-for job in ("rpm", "deb"):
-    w = [s for s in wf["jobs"][job]["steps"] if "purge-staging" in s.get("uses", "")][0]["with"]
-    assert w["tree"] == "${{ inputs.tree }}", f"the {job} job does not pass tree"
-    assert w["drop-current-line"] == "${{ inputs.drop-current-line }}", f"the {job} job does not pass drop-current-line"
+TAG = "${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}"
 act = yaml.safe_load(open(f"{root}/.github/actions/purge-staging/action.yml"))
 assert act["inputs"]["tree"]["default"] == "staging" and act["inputs"]["drop-current-line"]["default"] == "false"
 steps = act["runs"]["steps"]
 purge = [s for s in steps if s.get("name") == "Purge the staging tree"][0]
-assert purge["if"] == "inputs.drop == ''", "the purge runs beside a drop"
 guard = [s for s in steps if s.get("name", "").startswith("Refuse a production purge")][0]
 assert guard["if"] == "inputs.drop == '' && inputs.tree != 'staging'" and "exit 1" in guard["run"], "a production purge is not refused"
 assert steps.index(guard) < steps.index(purge), "the production purge is refused after the purge"
 drop = [s for s in steps if s.get("name", "").startswith("Drop the named")][0]
 assert drop["env"]["DROP_TREE"] == "${{ inputs.tree }}" and drop["env"]["DROP_CURRENT_LINE"] == "${{ inputs.drop-current-line }}", "the drop step does not hand tree and drop-current-line to drop-staging.sh"
 for s in steps:
-    if s.get("id", "").startswith("push-"):
+    if "channel-push" in s.get("uses", ""):
         k = s["id"][5:]
-        assert s["with"]["what"] == "${{ inputs.tree == 'production' && '%s' || 'staging/%s' }}" % (k, k), f"{s['id']} does not push {k} for production"
-        assert "DROP_TREE" in s["with"]["rebuild"], f"{s['id']} repeats the drop without its tree"
-PY
-    ok "$kind: tree and drop-current-line reach drop-staging.sh, a production purge is refused, production pushes $kind"
+        assert s["with"]["what"] == f"staging/{k}", f"{s['id']} pushes {s['with']['what']!r}, not the literal staging/{k}"
+        assert s["if"].endswith("&& inputs.tree == 'staging'"), f"{s['id']} runs for production"
+wf = yaml.safe_load(open(f"{root}/.github/workflows/drop-production.yml"))
+on = wf.get("on", wf.get(True))
+assert on["push"]["tags"] == ["drop-production-*"], "drop-production is not started by its tag"
+assert on["workflow_dispatch"]["inputs"]["drop-current-line"]["default"] is False
+jobs = wf["jobs"]
+pushers = [j for j, b in jobs.items() if any("channel-push" in s.get("uses", "") for s in b["steps"])]
+assert pushers == ["drop"], f"jobs that push: {pushers}"
+assert jobs["drop"]["if"] == TAG, "the drop job is not under the exact tag condition"
+assert "if" not in jobs["plan"], "the plan does not run on both events"
+for j, sign, check in (("plan", "false", "true"), ("drop", "true", "false")):
+    w = [s for s in jobs[j]["steps"] if "purge-staging" in s.get("uses", "")][0]["with"]
+    assert (w["tree"], w["sign"], w["drop-check"]) == ("production", sign, check), f"{j}: {w}"
+    assert w["drop"] == "${{ needs.list.outputs.drop }}" and w["drop-current-line"] == "${{ needs.list.outputs.drop-current-line }}", f"{j} does not take the list"
+cp = [s for s in jobs["drop"]["steps"] if "channel-push" in s.get("uses", "")][0]["with"]
+assert cp["what"] == "${{ matrix.kind }}" and "drop-staging.sh" in cp["rebuild"], "the drop job does not push rpm/ or deb/, repeating the drop on a lost race"
+PY2
+    ok "$kind: the action pushes staging/<kind> only; drop-production.yml plans on both events and pushes $kind from its tag job alone"
 fi
 
 # ---- sabotage, each must turn this test red:

@@ -589,6 +589,33 @@ After a purge the empty index is served, so the channel is added and loaded as u
 and the site are never committed (`tests/staging-publish.sh` checks them byte for byte). `dry-run: true` purges a
 pulled copy and pushes nothing.
 
+## Dropping an older-scheme version from production
+
+**RULED (owner, 2026-12-02):** a version of an older scheme (pre-rename, or a date version such as 2026110902) that
+outranks a package's current 0.M.m line is removed from the channels, production included. No Epoch is ever added for
+it. Known case: production deb trixie arm64 served plugin-qualification-records 2026110902 and 2026111001, which apt
+ranks above every 0.1.x of that package.
+
+`drop-production.yml` takes exactly the named versions out of the real trees `rpm/` and `deb/`. It is the drop of the
+purge-staging action with `tree: production` (`drop-staging.sh` with `DROP_TREE=production`): exact name@version
+matching, an entry that matches nothing or a file whose header does not match its name refused before anything is
+written, and only the metadata of the directories (rpm) or Debian releases (deb) a file left made again and signed.
+Every other file and signature keeps its bytes. An entry of a current line (major 0, or not a number) is refused by
+name unless the list says `drop-current-line: true`. A production purge (no drop) is refused. The action itself never
+pushes production: its pushes are the literal `staging/<kind>`, skipped for production, and the workflow's `drop` job,
+under the exact tag condition, pushes `rpm` or `deb` through channel-push (publish only by tagging, above).
+
+A dispatch is the dry run: the plan checks the list against both trees and drops on an unsigned pulled copy, listing
+every path. A tag `drop-production-<n>` is the removal, and its annotated message is the list
+(`tools/production-drop-list.sh`: a free subject, then lines of name@version entries, and optionally
+`drop-current-line: true`; a lightweight tag is refused). `tests/production-drop.sh` proves it on a fixture channel.
+
+    gh workflow run drop-production.yml -R Open-Mixer/.github \
+      -f drop=plugin-qualification-records@2026110902,plugin-qualification-records@2026111001      # dry run: the plan
+    git tag -s drop-production-1 -m 'drop the date-scheme qualification records' \
+      -m 'plugin-qualification-records@2026110902 plugin-qualification-records@2026111001' origin/main
+    git push origin drop-production-1                                                                 # the removal
+
 ## Retiring a Debian release
 
 A Debian release that is in neither `release-matrix/full.txt` (built) nor `release-matrix/frozen.txt` (served, never
