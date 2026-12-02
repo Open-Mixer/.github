@@ -17,6 +17,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # a fresh run on a pull request's head: the wave's line check dispatches this workflow on the lane branch
+  # (gh workflow run ci.yml --ref <branch>)
+  workflow_dispatch:
 
 permissions:
   contents: read
