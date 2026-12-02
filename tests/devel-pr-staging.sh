@@ -15,12 +15,20 @@
 #   3. add-staging.sh, run against a file:// channel with no staging tree, on any machine (staging is judged before
 #      the real channel's file is looked for): STAGING_FOR_DEVEL=true refuses by name, even with STAGING_BOOTSTRAP=true;
 #      STAGING_BOOTSTRAP=true alone still skips with its notice. SUITE is set, for a machine without dnf.
+#   4. a DISPATCH of a lane branch is the same pull request (ci.yml is dispatch-only: green-merge and devel-chain dispatch
+#      it on the pull request's head branch, so github.base_ref is empty there): add-openmixer's devel-pr.sh asks the API
+#      for an open pull request of that branch into devel, and only then does staging come in, strictly. Run against a
+#      stub API: a lane whose pull request bases devel adds staging; one into main, one with none, a tag, FreeREAC's
+#      channel and an API that refuses the lookup (a warning, named) keep the real channel alone (plugin-qualify#242, run
+#      46883229444: the arm64 install of a devel pull request's dry run read production only, and plugin-hostd,
+#      plugin-hostd-contract and plugin-qualification-db, staged but not released, were "not installable").
 # Nothing else changes: a pull request into any other branch, a tag and a plain dispatch see the real channel only.
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 root=$here/..
 python3 -I - "$root/.github/actions/add-openmixer/action.yml" "$root/.github/workflows/build-rpm.yml" "$root/.github/workflows/build-deb.yml" <<'PY'
-import re, sys, yaml
+import json, os, re, subprocess, sys, tempfile, threading, urllib.parse, yaml
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 def ev(expr, ctx):
     """Evaluate the small GitHub expression subset these lines use: names, 'strings', true/false, ==, !=, !, &&, ||, (),
@@ -51,6 +59,43 @@ act_path, *wfs = sys.argv[1:]
 
 # ---- 1. add-openmixer: the staging step
 act = yaml.safe_load(open(act_path))
+act_dir = os.path.dirname(os.path.abspath(act_path))
+
+# a stub of the pulls API: the open pull requests of owner/repo, by head branch -> base branch
+PRS = {"lane/into-devel": "devel", "lane/into-main": "main"}
+class Pulls(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        u = urllib.parse.urlsplit(self.path); q = dict(urllib.parse.parse_qsl(u.query))
+        if self.headers.get("Authorization") != "Bearer tok":
+            self.send_response(401); self.end_headers(); return
+        if u.path != "/repos/owner/repo/pulls" or q.get("state") != "open":
+            self.send_response(404); self.end_headers(); return
+        head = q.get("head", "")
+        if head == "owner:lane/refused":
+            self.send_response(403); self.end_headers(); self.wfile.write(b'{"message":"Resource not accessible"}'); return
+        out = [{"number": 7, "head": {"ref": h}, "base": {"ref": b}} for h, b in PRS.items()
+               if head == "owner:" + h and q.get("base", b) == b]
+        body = json.dumps(out).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+srv = HTTPServer(("127.0.0.1", 0), Pulls); threading.Thread(target=srv.serve_forever, daemon=True).start()
+API = "http://127.0.0.1:%d" % srv.server_address[1]
+
+def target(ctx):
+    """steps.target.outputs.devel-pr as add-openmixer's target step writes it for ctx (its env evaluated, its run run
+    against the stub API); '' when the action has no such step."""
+    tg = [s for s in act["runs"]["steps"] if s.get("id") == "target"]
+    if not tg: return "", ""
+    c = dict({"github.token": "tok", "github.api_url": API, "github.repository": "owner/repo",
+              "github.repository_owner": "owner", "github.ref_type": "branch", "github.ref_name": "",
+              "inputs.release-package": "openmixer-release"}, **ctx)
+    env = {k: str(ev(v, c)) if str(v).startswith("${{") else str(v) for k, v in tg[0].get("env", {}).items()}
+    with tempfile.NamedTemporaryFile("r") as o:
+        env.update(PATH=os.environ["PATH"], GITHUB_ACTION_PATH=act_dir, GITHUB_OUTPUT=o.name)
+        p = subprocess.run(["bash", "-c", tg[0]["run"]], env=env, capture_output=True, text=True)
+        if p.returncode != 0: raise SystemExit(f"FAIL: the target step exited {p.returncode}: {p.stdout}{p.stderr}")
+        outs = dict(l.split("=", 1) for l in o.read().splitlines() if "=" in l)
+    return outs.get("devel-pr", ""), p.stdout + p.stderr
 # the staging step; the devel step (LEVEL=devel/<wave>, add-openmixer devel-channel) is tests/devel-channel-publish.sh's
 st = [s for s in act["runs"]["steps"] if "add-staging.sh" in s.get("run", "") and "LEVEL=" not in s.get("run", "")]
 if len(st) != 1:
@@ -72,10 +117,25 @@ else:
         ("a push to devel", "push", "", "false", "false", "openmixer-release", False, None, None),
         ("a staged dispatch", "workflow_dispatch", "", "true", "false", "openmixer-release", True, False, False),
         ("a staged first layer", "workflow_dispatch", "", "true", "true", "openmixer-release", True, False, True),
+        # 4. a dispatch of a lane branch: its open pull request's base decides (ref_name is the dispatched branch)
+        ("a dispatch of a lane whose pull request bases devel", "workflow_dispatch@lane/into-devel", "", "false", "false", "openmixer-release", True, True, False),
+        ("a dispatch of a lane whose pull request bases devel asking staging-bootstrap", "workflow_dispatch@lane/into-devel", "", "false", "true", "openmixer-release", True, True, True),
+        ("a dispatch of a lane whose pull request bases devel on FreeREAC's channel", "workflow_dispatch@lane/into-devel", "", "false", "false", "freereac-release", False, None, None),
+        ("a dispatch of a lane whose pull request bases main", "workflow_dispatch@lane/into-main", "", "false", "false", "openmixer-release", False, None, None),
+        ("a dispatch of a lane with no pull request", "workflow_dispatch@lane/alone", "", "false", "false", "openmixer-release", False, None, None),
+        ("a dispatch whose pull request lookup is refused", "workflow_dispatch@lane/refused", "", "false", "false", "openmixer-release", False, None, None),
+        ("a dispatch of a tag", "workflow_dispatch@tag:v1.0.0", "", "false", "false", "openmixer-release", False, None, None),
+        ("a pull request into devel whose head has no pull request into devel", "pull_request@lane/into-main", "devel", "false", "false", "openmixer-release", True, True, False),
     ]
     for name, event, base, staging, boot, pkg, want_run, want_dev, want_boot in cases:
+        event, _, ref = event.partition("@")
+        ref_type, ref = ("tag", ref[4:]) if ref.startswith("tag:") else ("branch", ref)
         ctx = {"github.event_name": event, "github.base_ref": base, "inputs.staging": staging,
-               "inputs.staging-bootstrap": boot, "inputs.release-package": pkg, "inputs.devel-channel": ""}
+               "inputs.staging-bootstrap": boot, "inputs.release-package": pkg, "inputs.devel-channel": "",
+               "github.ref_type": ref_type, "github.ref_name": ref}
+        ctx["steps.target.outputs.devel-pr"], said = target(ctx)
+        if name.endswith("lookup is refused") and "::warning::" not in said:
+            fails.append(f"add-openmixer: {name}: no warning names the failed lookup (said: {said.strip()!r})")
         run = truthy(ev(st["if"], ctx))
         if run != want_run:
             fails.append(f"add-openmixer: {name}: the staging step runs={run}, want {want_run}"); continue
