@@ -18,7 +18,9 @@ description: Add the OpenMixer repository to a Fedora or Debian container by ins
 # A PULL REQUEST INTO DEVEL adds the OpenMixer staging channel whatever staging says, and strictly: devel -> staging ->
 # prod, a lower level merged into devel is staged (its release.yml dispatched staged from devel), never in the real
 # channel, so such a run builds and tests against staging, and a staging channel absent or purged REFUSES it by name
-# (staging-bootstrap never applies to it): a green that never saw staging is a false signal (.github#270).
+# (staging-bootstrap never applies to it): a green that never saw staging is a false signal (.github#270). A DISPATCH of a
+# branch that heads an open pull request into devel is that pull request too (devel-pr.sh asks the API): ci.yml is
+# dispatch-only, so a lane's dry run is a dispatch on its head branch, and it read production alone (plugin-qualify#242).
 # With devel-channel <wave> the devel channel of that wave, devel/<wave>, is added above staging (dnf priority 5, apt pin
 # 650; add-staging.sh LEVEL=devel/<wave>, docs/release-operations.md "The three channel levels"), and staging beneath it:
 # a wave's builds, install checks and boxes read what the wave published, then staging, then the real channel, and never
@@ -88,13 +90,28 @@ runs:
           apt-get update -qq
         fi
 
-    - if: inputs.staging == 'true' || inputs.devel-channel != '' || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release')
+    # a pull request into devel, or a dispatch of the head branch of one (devel-pr.sh): devel-pr=true|false
+    - id: target
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        RELEASE_PACKAGE: ${{ inputs.release-package }}
+        BASE_REF: ${{ github.base_ref }}
+        REF_TYPE: ${{ github.ref_type }}
+        REF_NAME: ${{ github.ref_name }}
+        API: ${{ github.api_url }}
+        REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        TOKEN: ${{ github.token }}
+      run: '"$GITHUB_ACTION_PATH/devel-pr.sh"'
+
+    - if: inputs.staging == 'true' || inputs.devel-channel != '' || steps.target.outputs.devel-pr == 'true'
       shell: bash
       env:
         BASE_URL: ${{ inputs.base-url }}
         SUITE: ${{ inputs.suite }}
         # a pull request into devel never skips an absent staging channel: add-staging.sh refuses it before it reads STAGING_BOOTSTRAP
-        STAGING_FOR_DEVEL: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release' }}
+        STAGING_FOR_DEVEL: ${{ steps.target.outputs.devel-pr == 'true' }}
         STAGING_BOOTSTRAP: ${{ inputs.staging-bootstrap }}
       run: |
         set -euo pipefail
