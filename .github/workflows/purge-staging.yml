@@ -24,6 +24,14 @@ name: Purge the staging channel
 #
 #   gh workflow run purge-staging.yml -R Open-Mixer/.github -f reason=drop-foo-2 -f drop=foo@2,libfoo@2
 #
+# tree=production takes the drop to the real trees, rpm/ and deb/, in place of staging (a drop only: a production purge
+# is refused): the same exact matching, refusals, selective metadata and signing, pushed like a publish. Owner ruling
+# 2026-12-02: a version of an older scheme that outranks a package's current 0.M.m line leaves the channel, never an
+# Epoch; so production refuses an entry of a current line (major 0) unless drop-current-line is set. e.g.
+#
+#   gh workflow run purge-staging.yml -R Open-Mixer/.github -f tree=production -f reason=drop-date-records \
+#     -f drop=plugin-qualification-records@2026110902,plugin-qualification-records@2026111001
+#
 # Secrets (organisation secrets, as the publish uses them): OPENMIXER_PACKAGES_SIGNING_KEY, PAGES_TOKEN, SITE_GPG_KEY, and
 # RPM_GPG_KEY with RPM_GPG_PASSPHRASE are no longer read (declared optional so a caller that still passes them does not fail); the index carries one signature.
 
@@ -54,6 +62,14 @@ on:
         type: string
         default: ''
         description: 'name@version,... : remove only the files that are those package versions (upstream version) from staging/rpm and staging/deb; empty purges everything'
+      tree:
+        type: string
+        default: 'staging'
+        description: 'staging, or production: drop from the real trees rpm/ and deb/ (a drop only, never a purge)'
+      drop-current-line:
+        type: boolean
+        default: false
+        description: 'Let a production drop take a version of the current line (major 0); otherwise only a major of 1 or more (a date version) leaves production'
   workflow_call:
     inputs:
       target-repo:
@@ -80,6 +96,14 @@ on:
         type: string
         default: ''
         description: 'name@version,... : remove only the files that are those package versions (upstream version) from staging/rpm and staging/deb; empty purges everything'
+      tree:
+        type: string
+        default: 'staging'
+        description: 'staging, or production: drop from the real trees rpm/ and deb/ (a drop only, never a purge)'
+      drop-current-line:
+        type: boolean
+        default: false
+        description: 'Let a production drop take a version of the current line (major 0); otherwise only a major of 1 or more (a date version) leaves production'
     secrets:
       OPENMIXER_PACKAGES_SIGNING_KEY:
         required: false
@@ -122,6 +146,8 @@ jobs:
           releases: ${{ join(fromJSON(inputs.fedora-versions), ' ') }}
           reason: ${{ inputs.reason }}
           drop: ${{ inputs.drop }}
+          tree: ${{ inputs.tree }}
+          drop-current-line: ${{ inputs.drop-current-line }}
           # the first job checks the whole drop list against both staging trees, before either is written
           drop-check: 'true'
 
@@ -147,5 +173,7 @@ jobs:
           releases: ${{ join(fromJSON(inputs.suite-matrix), ' ') }}
           reason: ${{ inputs.reason }}
           drop: ${{ inputs.drop }}
+          tree: ${{ inputs.tree }}
+          drop-current-line: ${{ inputs.drop-current-line }}
           # checked by the rpm job, which this one needs: staging/rpm may already have lost its entries
           drop-check: 'false'

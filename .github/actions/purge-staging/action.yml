@@ -13,6 +13,14 @@ description: Empty the staging channel of a release wave (staging/rpm or staging
 # and signed (drop-staging.sh); the tree is pulled with its metadata so every other directory keeps its bytes. With
 # drop-check, an entry that matches no file of staging/rpm or staging/deb refuses the run, named, before anything is
 # written: the workflow checks in its rpm job, the first, while both staging trees still hold everything.
+#
+# With tree: production (default staging) the drop works on the real trees, <channel>/rpm and <channel>/deb, in place of
+# staging/<kind>, the same way: exact name@version, the same refusals, only the touched metadata made again and signed,
+# pushed like a publish, and staging is then never written. It is for one job (owner ruling 2026-12-02): a version of an
+# older scheme that outranks a package's current 0.M.m line (a date version, 2026110902) leaves the channel, never an
+# Epoch. So production refuses, by name and before anything is written, an entry whose version is of a current line:
+# only a major of 1 or more (a date version of 8 digits or more is one) may go, unless drop-current-line is 'true'. A
+# production purge (tree: production with no drop) is refused: the real channel is never emptied.
 
 inputs:
   kind:
@@ -41,8 +49,14 @@ inputs:
     description: name@version[,name@version...] to take out of staging/<kind> alone, every other package kept; empty purges the whole tree
     default: ''
   drop-check:
-    description: "'true' refuses, by name and before anything is written, an entry of drop that matches no file of staging/rpm or staging/deb"
+    description: "'true' refuses, by name and before anything is written, an entry of drop that matches no file of staging/rpm or staging/deb (production: rpm or deb)"
     default: 'true'
+  tree:
+    description: "staging, or production: drop from the real trees <channel>/rpm and <channel>/deb (a drop only, never a purge)"
+    default: staging
+  drop-current-line:
+    description: "'true' lets a production drop take a version of the current line (major 0); otherwise only a major of 1 or more, such as a date version, may leave production"
+    default: 'false'
 
 outputs:
   commit:
@@ -88,6 +102,15 @@ runs:
         if [ "$KIND" = rpm ]; then keys=build/channel/rpm/RPM-GPG-KEY-openmixer; else keys=build/channel/deb/openmixer.asc; fi
         "$GITHUB_ACTION_PATH/../import-gpg-key/channel-keys.sh" check "$keys" "$OPENMIXER_GPG_KEY_ID"
 
+    - name: Refuse a production purge
+      if: inputs.drop == '' && inputs.tree != 'staging'
+      shell: bash
+      env:
+        TREE: ${{ inputs.tree }}
+      run: |
+        echo "::error::tree '$TREE' takes a drop of named versions only: the real channel is never purged"
+        exit 1
+
     - name: Purge the staging tree
       if: inputs.drop == ''
       shell: bash
@@ -115,16 +138,21 @@ runs:
         KIND: ${{ inputs.kind }}
         DROP: ${{ inputs.drop }}
         DROP_CHECK: ${{ inputs.drop-check }}
+        DROP_TREE: ${{ inputs.tree }}
+        DROP_CURRENT_LINE: ${{ inputs.drop-current-line }}
       run: |
         set -o pipefail
+        case $DROP_TREE in staging) dir=staging/$KIND ;; production) dir=$KIND ;; *) echo "::error::tree is staging or production, not '$DROP_TREE'"; exit 1 ;; esac
         echo "PURGE_STAGING_ACTION=$GITHUB_ACTION_PATH" >> "$GITHUB_ENV"
         echo "STAGING_DROP=$DROP" >> "$GITHUB_ENV"
+        echo "DROP_TREE=$DROP_TREE" >> "$GITHUB_ENV"
+        echo "DROP_CURRENT_LINE=$DROP_CURRENT_LINE" >> "$GITHUB_ENV"
         if [ "$DROP_CHECK" = true ]; then "$GITHUB_ACTION_PATH/drop-staging.sh" check build/channel "$DROP"; fi
         "$GITHUB_ACTION_PATH/drop-staging.sh" "$KIND" build/channel "$DROP" ${OPENMIXER_GPG_KEY_ID:+"$OPENMIXER_GPG_KEY_ID"}
-        git -C build/channel status --short -- "staging/$KIND" | tail -60
-        # nothing outside staging/<kind> changed in the checkout: the real channel is untouched
-        outside=$(git -C build/channel status --porcelain --untracked-files=all -- . ":(exclude)staging/$KIND")
-        [ -z "$outside" ] || { echo "::error::the drop changed paths outside staging/$KIND:"; echo "$outside"; exit 1; }
+        git -C build/channel status --short -- "$dir" | tail -60
+        # nothing outside the dropped tree changed in the checkout: every other tree of the channel is untouched
+        outside=$(git -C build/channel status --porcelain --untracked-files=all -- . ":(exclude)$dir")
+        [ -z "$outside" ] || { echo "::error::the drop changed paths outside $dir:"; echo "$outside"; exit 1; }
 
     - id: push-rpm
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
@@ -135,9 +163,9 @@ runs:
         channel: ${{ inputs.channel }}
         branch: ${{ inputs.branch }}
         tag: ${{ inputs.reason }}
-        what: staging/rpm
+        what: ${{ inputs.tree == 'production' && 'rpm' || 'staging/rpm' }}
         # a lost race repeats the drop (no check: the other kind's job may have pushed) or the purge on the new tip
-        rebuild: 'if [ -n "$STAGING_DROP" ]; then "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
+        rebuild: 'if [ -n "$STAGING_DROP" ]; then DROP_TREE="$DROP_TREE" DROP_CURRENT_LINE="$DROP_CURRENT_LINE" "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
 
     - id: push-deb
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
@@ -148,6 +176,6 @@ runs:
         channel: ${{ inputs.channel }}
         branch: ${{ inputs.branch }}
         tag: ${{ inputs.reason }}
-        what: staging/deb
+        what: ${{ inputs.tree == 'production' && 'deb' || 'staging/deb' }}
         # a lost race repeats the drop (no check: the other kind's job may have pushed) or the purge on the new tip
-        rebuild: 'if [ -n "$STAGING_DROP" ]; then "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
+        rebuild: 'if [ -n "$STAGING_DROP" ]; then DROP_TREE="$DROP_TREE" DROP_CURRENT_LINE="$DROP_CURRENT_LINE" "$PURGE_STAGING_ACTION/drop-staging.sh" "${{ inputs.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"; else "$PURGE_STAGING_ACTION/purge-staging.sh" "${{ inputs.kind }}" build/channel "$OPENMIXER_GPG_KEY_ID"; fi'
