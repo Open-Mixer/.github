@@ -313,6 +313,10 @@ jobs:
         shell: bash
         run: tests/staging-drop.sh ${{ matrix.kind }}
 
+      - name: A production drop takes only older-scheme versions out of rpm/ or deb/, re-signing only their metadata
+        shell: bash
+        run: tests/production-drop.sh ${{ matrix.kind }}
+
   staging-bootstrap:
     name: First staged run into a channel with no staging path (${{ matrix.kind }})
     runs-on: ubuntu-latest
