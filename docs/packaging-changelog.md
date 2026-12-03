@@ -15,7 +15,7 @@ RPM or a deb through the workflows of this repository.
 | `dnf check-update --changelogs` | the changelog entries of the versions an update brings |
 | `apt changelog <package>` | the changelog of the version about to be installed, or of the installed one |
 | `apt-listchanges` (when installed) | the changelog of each deb it is about to upgrade, read from the deb itself |
-| GitHub release page | the commit subjects since the previous tag |
+| GitHub release page | a short summary: the tagged tree's top changelog entry, written by a person |
 
 ## One source: git history
 
@@ -26,7 +26,7 @@ else from the history (the checkout needs its tags and history: `fetch-depth: 0`
 
 | Command | Output |
 | --- | --- |
-| `changelog.sh notes [<ref>]` | the GitHub release notes, `- <subject>` per commit |
+| `changelog.sh summary [-s <source>] [<ref>]` | the GitHub release notes: the tree's top changelog entry (below) |
 | `changelog.sh rpm [<ref>] <version-release>` | the one `%changelog` entry of a spec |
 | `changelog.sh deb [<ref>]` | rewrites the top entry of `debian/changelog` from the same commits |
 
@@ -44,11 +44,40 @@ are the date of the release commit.
 A release is: bump the version files, tag `v<version>`. The `changelog` action, `mode: notes`, writes the
 notes of a tag to a file; `mode: check` no longer exists and fails.
 
+## The release notes: a short human summary
+
+Owner ruling 2026-12-03 (.github#394): the notes of a GitHub release are a few plain sentences saying what the
+release is for and what a user notices (new, fixed, changed). They carry no commit list and no compare link (the
+tag is searchable), and no workflow uses `--generate-notes` or GitHub's generated notes.
+
+The summary is the top entry of the changelog the tagged tree carries, the one the version raise wrote
+(each bullet given by hand; the version-raise tool refuses an entry over the same bound, owner ruling 2026-12-03).
+`changelog.sh summary -C <tree> <tag>` reads, from the tag's commit (never the working tree, which a build rewrites),
+with `-s auto` (the default), the first of these the tag's tree has:
+
+| Source | The top entry |
+| --- | --- |
+| `packaging/<name>.spec` (one spec) | the first `* <date> <author> - <version>` entry after `%changelog`, its `- ` bullets |
+| `debian/changelog` | the first entry, its `  * ` bullets, up to the ` -- ` trailer |
+| `CHANGELOG.md` | the first `## ` section, its `- ` or `* ` bullets |
+
+`-s spec|deb|md` names the source (a repository whose release reads another one), `-s <path>` a file of one of the
+three shapes. Each bullet, its folded lines joined, becomes one plain paragraph of the notes. The summary is
+refused, naming the source, when the entry is missing or holds no bullet, or when it holds more than 10 bullets
+(`MAX_BULLETS` in `changelog.sh`, the bound a version raise holds its entry to): a release with nothing written about it,
+or a history pasted in, does not publish. `build-rpm.yml` and `build-deb.yml` read it in preflight, so a tag
+without a summary is refused before a package is built or published, and again in the release job, which writes it
+as the release body (`build-deb.yml` reads `debian/changelog`).
+
+`.github/actions/release-notes-check` holds any repository's workflows to this: no `--generate-notes` or
+`generate_release_notes`, no notes written from `git log`, no inline `--notes`, and every `gh release create`/`edit`
+or release action reads the notes file of a changelog step before it in its job.
+
 ## Where the shared workflows use it
 
 `build-rpm.sh` and `build-deb.sh` check that the tag is `v<version>` of the package and the tree is the tag's
 commit, then generate the changelog from git before building. The release jobs of `build-rpm.yml` and
-`build-deb.yml` check out with full history and create the GitHub release with the notes from git. The
+`build-deb.yml` (and `promote-staged.yml`) check out the tag and create the GitHub release with the summary. The
 `changelog-spec` input of both workflows is ignored and kept so existing callers still validate.
 
 ## The channel's update metadata
@@ -78,6 +107,7 @@ task numbers and how it is built belong in the repository's docs.
 
 ## Tests
 
-`tests/changelog.sh` (the generator, from a throwaway git repository), `tests/updateinfo.sh` (two releases
+`tests/changelog.sh` (the generator and the summary, from a throwaway git repository; `tests/release-notes-summary.sh`
+holds every release workflow to the summary, with a sabotage), `tests/updateinfo.sh` (two releases
 published, `dnf updateinfo info` and `dnf check-update --changelogs` on a machine that holds the first) and
 `tests/deb-changelog.sh` (a package built, published, and `apt changelog` over HTTP) run in `ci.yml`.
