@@ -13,9 +13,10 @@
 # %check (rpmbuild --nocheck): a sibling built for another repository's tests (wave-deps), whose own CI runs its tests.
 # -r builds the spec's own version at HEAD with no tag and no snapshot stamp: a merge to devel builds the real package,
 # once, and that build is what the staging channel serves and promotion copies to the channel root (.github#289).
-# Every bare Requires of an OpenMixer package installed in the build root gets its floor, ">= <installed version>",
-# in the build copy of the spec, and a built package requiring one with no version fails the build (floors.sh,
-# .github#312): the spec in the tree names them bare, never with a hand-typed version.
+# Every bare Requires of an OpenMixer package gets its floor in the build copy of the spec, ">= <installed version>",
+# or, for a runtime-only one the build root does not install, ">= <the newest its openmixer repositories serve>"; every
+# bare BuildRequires of an installed one gets its installed version; and a built package requiring one with no version
+# fails the build (floors.sh, .github#312, #399): the spec in the tree names them bare, never with a hand-typed version.
 set -euo pipefail
 
 tree=.
