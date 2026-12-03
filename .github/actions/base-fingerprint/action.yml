@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: base-fingerprint
+description: Record the base a job ran on (its channel, bases, image digest, toolchain and every omx-*/plugin-* EVR it installed), canonical, as an artifact the merge door compares
+
+# The base fingerprint of a devel wave developed on ONE base (#395, ruled 2026-12-03): called right after a
+# job installed its packages. fingerprint.sh beside this file says what is read, written and refused. The artifact
+# base-fingerprint-<job>-<cell> holds base-fingerprint.json; the merge door's reader reads every one of a run,
+# and a run whose jobs of one cell wrote two fingerprints is NOT MEASURED there.
+
+inputs:
+  channel:
+    description: "The devel channel the job installed from (devel/<wave>), staging, or empty for production alone"
+    default: ''
+  bases:
+    description: "The base waves read below it, space separated devel/<wave>"
+    default: ''
+  image:
+    description: "The digest of the image the job ran in (sha256:<64 hex>); empty records image none, which never equals an expected base"
+    default: ''
+
+outputs:
+  fingerprint:
+    description: the sha256 of the canonical fingerprint
+    value: ${{ steps.fp.outputs.sha256 }}
+
+runs:
+  using: composite
+  steps:
+    - id: fp
+      shell: bash
+      env:
+        FP_CHANNEL: ${{ inputs.channel }}
+        FP_BASES: ${{ inputs.bases }}
+        FP_IMAGE: ${{ inputs.image || env.OMX_IMAGE_DIGEST }}
+        JOB: ${{ github.job }}
+      run: |
+        set -euo pipefail
+        d=$RUNNER_TEMP/base-fingerprint; mkdir -p "$d"
+        line=$(bash "$GITHUB_ACTION_PATH/fingerprint.sh" "$d/base-fingerprint.json")
+        read -r _ cell sha <<<"$line"
+        echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+        echo "name=base-fingerprint-$JOB-${cell//\//-}" >> "$GITHUB_OUTPUT"
+        echo "dir=$d" >> "$GITHUB_OUTPUT"
+        echo "fingerprint $JOB $cell $sha" >> "$GITHUB_STEP_SUMMARY"
+        echo "$line"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ steps.fp.outputs.name }}
+        path: ${{ steps.fp.outputs.dir }}/base-fingerprint.json
+        retention-days: 30
+        if-no-files-found: error
