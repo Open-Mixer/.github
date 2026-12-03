@@ -19,3 +19,9 @@ zita-convolver https://github.com/deepin-community/zita-convolver 930492863d7bdb
 # jackd2: Debian's own packaging repository at the commit of the version the Debian release ships, built with the jack2
 # metadata fix as one more quilt patch (packaging/jackd2); the line goes away with the patch when Debian carries the fix
 jackd2-trixie https://salsa.debian.org/multimedia-team/jackd2.git 3224206cc8cd0b0379d5174ca3a1981cc5a010dd
+# LinuxSampler: KXStudio's own source packages (a Launchpad .dsc URL and the sha256 of that .dsc, not a git commit),
+# built with LinuxSampler's svn r3593 as one more quilt patch (packaging/linuxsampler); libgig-static is built only for
+# them to link. The lines go away with the patch when KXStudio rebuilds with it (KXStudio/Repository#331)
+kxstudio-libgig-static https://launchpad.net/~kxstudio-debian/+archive/ubuntu/libs/+sourcefiles/libgig-static/5:4.2.0-1kxstudio2/libgig-static_4.2.0-1kxstudio2.dsc 9e25320e66987b2d702bdfe2a1133d7958fbc174d7d361baef38f7581fa18636
+kxstudio-linuxsampler https://launchpad.net/~kxstudio-debian/+archive/ubuntu/plugins/+sourcefiles/linuxsampler/5:2.1.1-1kxstudio2/linuxsampler_2.1.1-1kxstudio2.dsc 30c1bd6da18c557105d25160ae73b6c96fb5d1cb8577ceb5ec391cf82ae8dc8f
+kxstudio-linuxsampler-plugins https://launchpad.net/~kxstudio-debian/+archive/ubuntu/plugins/+sourcefiles/linuxsampler-plugins/5:2.1.1-1kxstudio5/linuxsampler-plugins_2.1.1-1kxstudio5.dsc 3abb8d3828fbde6fcf3c5b40c1bc447ae3d4be4a1871c2f544f9818e6c7104f4

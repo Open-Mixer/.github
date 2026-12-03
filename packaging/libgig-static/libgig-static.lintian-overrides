@@ -1,0 +1,3 @@
+# KXStudio's layout: the static libgig under /opt/kxstudio, where both LinuxSampler sources look for it. Built to link,
+# never published (packaging/linuxsampler/README.md)
+libgig-static: dir-or-file-in-opt

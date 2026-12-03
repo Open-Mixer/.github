@@ -1,0 +1,39 @@
+Description: SFZ engine: regions with loccN/hiccN conditions on more than one controller
+ The lookup table multiplies the offsets of its dimensions by reading each one's
+ range from dimDefs[dims[dim]]. The controller dimensions come after the others
+ and are not in dims, so with two or more of them dims[dim] is read past its end
+ and the load dies (SIGSEGV in sfz::LookupTable::LookupTable). A controller
+ dimension spans 0-127.
+ .
+ LinuxSampler 2.2.0 has this; 2.1.1, the version KXStudio packages, does not.
+ Zynthian's Accurate Salamander Grand (AccurateSalamanderGrand-Z.sfz: locc22,
+ on_locc64) is one instrument it kills.
+Author: Andreas Persson
+Origin: upstream, LinuxSampler svn r3593 (2019-09-02)
+Bug: https://github.com/KXStudio/Repository/issues/331
+Forwarded: not-needed
+Last-Update: 2026-12-03
+
+--- a/src/engines/sfz/LookupTable.cpp
++++ b/src/engines/sfz/LookupTable.cpp
+@@ -279,9 +279,17 @@
+         if (nbDimensions) {
+             int c = len[nbDimensions - 1];
+             for (dim = nbDimensions - 2 ; dim >= 0 ; dim--) {
+-                const DimDef& dimDef = dimDefs[dims[dim]];
+-                int max = dimDef.max == -1 ? 127 : dimDef.max;
+-                for (int i = dimDef.min ; i <= max ; i++) mapArr[dim][i] *= c;
++                int min;
++                int max;
++                if (dim < dims.size()) {
++                    const DimDef& dimDef = dimDefs[dims[dim]];
++                    min = dimDef.min;
++                    max = dimDef.max == -1 ? 127 : dimDef.max;
++                } else {
++                    min = 0;
++                    max = 127;
++                }
++                for (int i = min ; i <= max ; i++) mapArr[dim][i] *= c;
+                 c *= len[dim];
+             }
+         }

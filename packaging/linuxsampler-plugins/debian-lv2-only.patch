@@ -1,0 +1,93 @@
+Build only the LV2 plugin of KXStudio's linuxsampler-plugins 2.1.1 (linuxsampler-lv2).
+The VST plugin needs KXStudio's vstsdk2.4, which neither Debian nor this channel carries, and Zynthian
+loads neither the DSSI nor the VST form; KXStudio's linuxsampler-dssi and linuxsampler-vst stay as they are.
+Applied by packaging/linuxsampler/make-source.sh to KXStudio's debian/.
+
+--- a/debian/control
++++ b/debian/control
+@@ -5,23 +5,10 @@
+ Build-Depends: debhelper (>= 7), dh-autoreconf,
+   autotools-dev, automake, libtool, autoconf,
+   bison, flex, libxml-libxml-perl, libxml-parser-perl, pkg-config,
+-  ladspa-sdk, dssi-dev, libasound2-dev, lv2-dev, vstsdk2.4,
++  libasound2-dev, lv2-dev,
+   libgig-static (>= 5:4.0.0)
+ Standards-Version: 3.8.4
+ 
+-Package: linuxsampler-dssi
+-Section: sound
+-Architecture: any
+-Depends: ${shlibs:Depends}, ${misc:Depends}
+-Replaces: liblinuxsampler (<< 2:2.0.0+svn3347-1kxstudio1)
+-Breaks: liblinuxsampler (<< 2:2.0.0+svn3347-1kxstudio1)
+-Provides: dssi-plugin
+-Description: realtime audio sampler (DSSI Plugin)
+- LinuxSampler is a work in progress. It's goal is to produce a free
+- software audio sampler with professional grade features.
+- .
+- This package provides the DSSI Plugin.
+-
+ Package: linuxsampler-lv2
+ Section: sound
+ Architecture: any
+@@ -34,16 +21,3 @@
+  software audio sampler with professional grade features.
+  .
+  This package provides the LV2 Plugin.
+-
+-Package: linuxsampler-vst
+-Section: sound
+-Architecture: any
+-Depends: ${shlibs:Depends}, ${misc:Depends}
+-Replaces: liblinuxsampler (<< 2:2.0.0+svn3347-1kxstudio1)
+-Breaks: liblinuxsampler (<< 2:2.0.0+svn3347-1kxstudio1)
+-Provides: vst-plugin
+-Description: realtime audio sampler (VST Plugin)
+- LinuxSampler is a work in progress. It's goal is to produce a free
+- software audio sampler with professional grade features.
+- .
+- This package provides the VST Plugin.
+--- a/debian/linuxsampler-dssi.install
++++ b/debian/linuxsampler-dssi.install
+@@ -1 +0,0 @@
+-/usr/lib/dssi/
+--- a/debian/linuxsampler-vst.install
++++ b/debian/linuxsampler-vst.install
+@@ -1 +0,0 @@
+-/usr/lib/vst/
+--- a/debian/rules
++++ b/debian/rules
+@@ -31,7 +31,6 @@
+ 	make -f Makefile.svn
+ 	./configure --disable-maintainer-mode \
+ 	            --prefix=/usr \
+-	            --enable-vstsdk-dir=/usr/include \
+ 	            --enable-static \
+ 	            --disable-shared \
+ 	            $(EXTRA_CONF_FLAGS)
+@@ -42,25 +41,13 @@
+ 
+ 	$(MAKE) install DESTDIR=$(CURDIR)/debian/tmp/
+ 
+-	rm $(CURDIR)/debian/tmp/usr/lib/dssi/linuxsampler.a
+-	rm $(CURDIR)/debian/tmp/usr/lib/dssi/linuxsampler.la
+ 	rm $(CURDIR)/debian/tmp/usr/lib/lv2/linuxsampler.lv2/linuxsampler.a
+ 	rm $(CURDIR)/debian/tmp/usr/lib/lv2/linuxsampler.lv2/linuxsampler.la
+-	rm $(CURDIR)/debian/tmp/usr/lib/vst/LinuxSampler.la
+-	rm $(CURDIR)/debian/tmp/usr/lib/vst/LinuxSampler.a
+-
+-	$(CXX) src/hostplugins/dssi/PluginDssi.cpp \
+-	$(CURDIR)/debian/tmp/usr/lib/linuxsampler/liblinuxsampler.a \
+-	$(PLUGIN_BUILD_FLAGS) -o $(CURDIR)/debian/tmp/usr/lib/dssi/linuxsampler.so
+ 
+ 	$(CXX) src/hostplugins/lv2/PluginLv2.cpp \
+ 	$(CURDIR)/debian/tmp/usr/lib/linuxsampler/liblinuxsampler.a \
+ 	$(PLUGIN_BUILD_FLAGS) -o $(CURDIR)/debian/tmp/usr/lib/lv2/linuxsampler.lv2/linuxsampler.so
+ 
+-	$(CXX) src/hostplugins/vst/PluginVst.cpp /usr/include/public.sdk/source/vst2.x/*.cpp \
+-	$(CURDIR)/debian/tmp/usr/lib/linuxsampler/liblinuxsampler.a \
+-	$(PLUGIN_BUILD_FLAGS) -o $(CURDIR)/debian/tmp/usr/lib/vst/LinuxSampler.so
+-
+ override_dh_auto_clean:
+ 	if [ -f Makefile ]; then make clean; make -f Makefile.cvs clean; fi
+ 

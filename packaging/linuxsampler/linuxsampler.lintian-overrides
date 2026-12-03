@@ -1,0 +1,4 @@
+# KXStudio's layout, kept so ours replaces its build file for file (packaging/linuxsampler/README.md): liblinuxsampler
+# and its plugin directory under /opt/linuxsampler, which the program finds by its RUNPATH
+linuxsampler: dir-or-file-in-opt
+linuxsampler: custom-library-search-path

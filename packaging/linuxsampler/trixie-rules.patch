@@ -1,0 +1,18 @@
+Build KXStudio's linuxsampler and linuxsampler-plugins 2.1.1 with trixie's GCC 14.
+Applied to debian/rules of both by packaging/linuxsampler/make-source.sh; their lines here are the same.
+
+--- a/debian/rules
++++ b/debian/rules
+@@ -13,6 +13,12 @@
+ 
+ export CFLAGS=$(FLAGS)
+ export CXXFLAGS=$(FLAGS) -fvisibility-inlines-hidden
++# trixie: GCC 14 builds C++17 by default, which refuses the dynamic exception specifications
++# (throw (Exception)) of LinuxSampler 2.1.1's headers
++CXXFLAGS += -std=gnu++14
++# trixie: configure's UNIX98 probe calls exit() without <stdlib.h>, an error under GCC 14, and so reads
++# "not UNIX98 compatible" on glibc, which is; configure's own message says to set this
++export HAVE_UNIX98=1
+ export CPPFLAGS=
+ export LDFLAGS=-Wl,-O1 -Wl,--as-needed -Wl,--no-undefined -Wl,--gc-sections -Wl,--strip-all
+ export PATH:=/opt/kxstudio/bin:$(PATH)
