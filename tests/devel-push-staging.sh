@@ -76,7 +76,7 @@ for wf in sys.argv[1:]:
                 "steps.devel.outputs.version": "1.2.0" if run != "a push to main" and run != "a push of a tag" else "",
                 "needs.preflight.outputs.skip": "false", "inputs.verify-install": True,
                 # the devel matrix switch unset: every run as before (owner ruling 2026-11-26; on, below)
-                "vars.OMX_DEVEL_MATRIX": "", "inputs.enabled": True}
+                "vars.OMX_DEVEL_MATRIX": "", "inputs.enabled": True, "inputs.candidate": "", "github.sha": "c0ffee0"}
 
     def step(job, pred):
         hits = [s for s in jobs[job]["steps"] if pred(s)]
@@ -548,7 +548,7 @@ for kind in ("rpm", "deb"):
     assert any(s.get("env", {}).get("BUILT_NAME_IN") == "${{ inputs.built-name }}" and 'echo "BUILT_NAME=$BUILT_NAME_IN" >> "$GITHUB_ENV"' in s.get("run", "") for s in a), kind
     w = yaml.safe_load(open(f"{root}/.github/workflows/build-{kind}.yml"))["jobs"]["publish"]["steps"]
     st = [s for s in w if str(s.get("with", {}).get("staging")) == "true"][0]
-    assert st["with"].get("built-commit") == "${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || '' }}", kind
+    assert st["with"].get("built-commit") == "${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || inputs.candidate }}", kind
     # M1: one key for both kinds, the caller's package-name, never a spec Name or a deb Source
     assert st["with"].get("built-name") == "${{ inputs.package-name }}", kind
 PY2

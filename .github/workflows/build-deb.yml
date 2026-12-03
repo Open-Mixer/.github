@@ -95,6 +95,10 @@ on:
         type: string
         default: ''
         description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel with none takes the calling repository''s variable OMX_DEVEL_CHANNEL (the coordinator''s wave tool sets it for a wave''s line); with that unset it builds and publishes nothing (build once: staging is filled by promote-wave alone). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
+      candidate:
+        type: string
+        default: ''
+        description: 'A devel wave line''s candidate (a devel wave developed on ONE base, #395): the full sha of the pull request head this run builds, which must be the checked-out commit. Only with staged and channel-level devel/<wave>. The build is the real package (the NEVRA its merge builds) and the publish records <tree>/built/<name>/<version>.commit = that sha, so the merge''s push run, whose tree is that head''s (the merge door refuses any other), finds the version served with nothing changed since and builds nothing: build once'
       matrix:
         type: string
         default: ''
@@ -311,6 +315,8 @@ jobs:
           STAGED: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           STAGING: ${{ inputs.staging }}
           DEVEL_PR: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' }}
+          CANDIDATE: ${{ inputs.candidate }}
+          SHA: ${{ github.sha }}
           # the waves a wave one step behind another reads below its own tree and above staging (devel-chain.sh
           # DC_BASE_CHANNEL sets the repository's OMX_DEVEL_BASE beside OMX_DEVEL_CHANNEL): read only where the wave is
           # and where a caller names the repository's own wave as its channel-level (a staging dry run of a wave line's
@@ -318,6 +324,13 @@ jobs:
           BASE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL)) && vars.OMX_DEVEL_BASE || '' }}
         run: |
           no() { echo "::error::$*"; exit 1; }
+          # a candidate (the one-base spec, section 3): a staged run into a wave's devel channel, at exactly the head it names
+          if [ -n "$CANDIDATE" ]; then
+            [[ $CANDIDATE =~ ^[0-9a-f]{40}$ ]] || no "candidate '$CANDIDATE' is not a full sha"
+            [ "$CANDIDATE" = "$SHA" ] || no "candidate $CANDIDATE is not the commit this run checked out ($SHA): the pull request's head moved, and a candidate is keyed by its head"
+            [ "$STAGED" = true ] && [[ $LEVEL == devel/* ]] || no "a candidate is a staged run into a wave's devel channel (staged true, channel-level devel/<wave>), not staged=$STAGED channel-level='$LEVEL'"
+            echo "::notice::candidate: the real package of $CANDIDATE, published into $LEVEL with its build record (build once: its merge builds nothing)"
+          fi
           case $LEVEL in
             '' | staging) printf 'devel=\nbase=\n' >> "$GITHUB_OUTPUT"; exit 0 ;;
             devel/*) [[ ${LEVEL#devel/} =~ ^[a-z0-9-]+$ ]] || no "channel-level '$LEVEL' is not devel/<wave> with <wave> of [a-z0-9-]+" ;;
@@ -538,7 +551,7 @@ jobs:
           max-jobs: ${{ vars.OMX_RUNNER_CPUS || '3' }}
           tag: ${{ env.RELEASE_TAG }}
           # a merge to devel: the real version, built once (.github#289)
-          real: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
+          real: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') || inputs.candidate != '' }}
           staged: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           dry-run: ${{ env.RELEASE_TAG == '' }}
 
@@ -707,7 +720,7 @@ jobs:
           # a merge to devel refuses, by name, a file the channel holds already, never keeps it (.github#289)
           refuse-served: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
           # ... and records the commit that built the real package, which the promotion is tied to
-          built-commit: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || '' }}
+          built-commit: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || inputs.candidate }}
           # one key for both kinds: the caller's package-name, whatever the spec's Name or the deb Source
           built-name: ${{ inputs.package-name }}
           # a catch-up adds cells to a version: cells.tsv keeps the set the version was published for
