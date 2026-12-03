@@ -16,7 +16,10 @@ inputs:
     description: "The base waves read below it, space separated devel/<wave>"
     default: ''
   image:
-    description: "The digest of the image the job ran in (sha256:<64 hex>); empty records image none, which never equals an expected base"
+    description: "The digest of the image the job ran in (sha256:<64 hex>); empty reads it from the docker socket (image-digest.sh), and what cannot be read records image none, which never equals an expected base"
+    default: ''
+  container:
+    description: "The job container's id (the caller's job.container.id); empty takes the container's hostname, the 12-hex id docker gives a container created with no hostname"
     default: ''
 
 outputs:
@@ -33,9 +36,15 @@ runs:
         FP_CHANNEL: ${{ inputs.channel }}
         FP_BASES: ${{ inputs.bases }}
         FP_IMAGE: ${{ inputs.image || env.OMX_IMAGE_DIGEST }}
+        FP_CONTAINER: ${{ inputs.container }}
         JOB: ${{ github.job }}
       run: |
         set -euo pipefail
+        # the image the job's container actually runs, from the daemon (#404); a reason on stderr and image none otherwise
+        if [ -z "$FP_IMAGE" ]; then
+          FP_IMAGE=$(bash "$GITHUB_ACTION_PATH/image-digest.sh" "${FP_CONTAINER:-$(cat /etc/hostname 2>/dev/null || echo none)}") || FP_IMAGE=
+          export FP_IMAGE
+        fi
         d=$RUNNER_TEMP/base-fingerprint; mkdir -p "$d"
         line=$(bash "$GITHUB_ACTION_PATH/fingerprint.sh" "$d/base-fingerprint.json")
         read -r _ cell sha <<<"$line"
