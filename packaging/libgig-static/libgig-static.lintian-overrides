@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # KXStudio's layout: the static libgig under /opt/kxstudio, where both LinuxSampler sources look for it. Built to link,
 # never published (packaging/linuxsampler/README.md)
 libgig-static: dir-or-file-in-opt
