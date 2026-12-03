@@ -568,6 +568,14 @@ jobs:
           kind: rpm
           base-url: ${{ inputs.base-url }}
 
+      # the base this build ran on (a devel wave developed on ONE base, section 5; #395): after the build action installed the
+      # build dependencies and quick-deps checked them, one artifact base-fingerprint-build-<cell> the merge door's reader compares
+      - uses: Open-Mixer/.github/.github/actions/base-fingerprint@openmixer-v1
+        if: ${{ !inputs.bootstrap-only }}
+        with:
+          channel: ${{ needs.preflight.outputs.devel-channel || ((inputs.staged || inputs.staging || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && 'staging' || '') }}
+          bases: ${{ needs.preflight.outputs.devel-base }}
+
       - name: Refuse an empty build, and one of another architecture
         if: ${{ !inputs.bootstrap-only }}
         env:
