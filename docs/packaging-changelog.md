@@ -57,7 +57,7 @@ with `-s auto` (the default), the first of these the tag's tree has:
 
 | Source | The top entry |
 | --- | --- |
-| `packaging/<name>.spec` (one spec) | the first `* <date> <author> - <version>` entry after `%changelog`, its `- ` bullets |
+| `packaging/<name>.spec` (one spec, whose `%changelog` holds an entry) | the first `* <date> <author> - <version>` entry after `%changelog`, its `- ` bullets |
 | `debian/changelog` | the first entry, its `  * ` bullets, up to the ` -- ` trailer |
 | `CHANGELOG.md` | the first `## ` section, its `- ` or `* ` bullets |
 
