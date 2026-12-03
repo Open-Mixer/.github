@@ -70,6 +70,7 @@ jobs:
       cells: ${{ steps.matrix.outputs.cells }}
       releases: ${{ steps.matrix.outputs.releases }}
       count: ${{ steps.matrix.outputs.count }}
+      set: ${{ steps.matrix.outputs.set }}
     steps:
       - uses: actions/checkout@v4
 
@@ -183,6 +184,8 @@ jobs:
           staging: 'true'
           channel-level: ${{ vars.OMX_DEVEL_CHANNEL }}
           suites: ${{ needs.plan.outputs.releases }}
+          # a staged tree takes the quick set alone unless told the run built the full matrix (staged-cells.sh)
+          matrix-set: ${{ needs.plan.outputs.set }}
           gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
           publish-token: ${{ secrets.PAGES_TOKEN }}
           site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
@@ -213,6 +216,8 @@ jobs:
           sign: 'false'
           staging: 'true'
           suites: ${{ needs.plan.outputs.releases }}
+          # a staged tree takes the quick set alone unless told the run built the full matrix (staged-cells.sh)
+          matrix-set: ${{ needs.plan.outputs.set }}
           gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
           publish-token: ${{ secrets.PAGES_TOKEN }}
           site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
