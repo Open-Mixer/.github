@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: LinuxSampler DEBs
+
+# Builds KXStudio's linuxsampler (5:2.1.1-1kxstudio2) and the LV2 plugin of its linuxsampler-plugins (linuxsampler-lv2,
+# 5:2.1.1-1kxstudio5) with LinuxSampler's svn r3593 as one more quilt patch, from the KXStudio source packages of the
+# kxstudio-* lines of .github/pins.txt (packaging/linuxsampler/make-source.sh), against KXStudio's libgig-static 4.2.0
+# built beside them and never published; for trixie on both architectures; proves in each cell that the installed
+# linuxsampler loads an SFZ gated by two controllers (packaging/linuxsampler/check.sh); and publishes into the devel
+# channel of the wave the coordinator names. packaging/linuxsampler/README.md says when it goes away.
+#
+# A push of a tag `linuxsampler-*` publishes into devel/<wave>/deb, <wave> being the repository variable
+# OMX_DEVEL_CHANNEL (devel/<wave>), and nowhere else: devel first, the coordinator promotes (promote-wave.yml with
+# packages, then promote-staged.yml). With the variable unset the tag publishes nothing and says so. A run by hand is a
+# dry run: it builds, checks and assembles an unsigned tree as an artifact and signs and pushes nothing
+# (docs/release-operations.md, "Publish only by tagging"). No pull request runs it: the trigger gate keeps
+# pull_request to the one lint (.github/actions/trigger-gate).
+
+on:
+  push:
+    tags: ['linuxsampler-*']
+  workflow_dispatch:
+    inputs:
+      matrix:
+        description: "'quick' builds the quick set alone, 'full' the whole matrix; empty: what the organisation variable OMX_RELEASE_MATRIX says, and the quick set without it (.github/actions/release-matrix/quick.txt)"
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Check the release can publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: A tag publishes into a wave's devel channel only
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+        env:
+          LEVEL: ${{ vars.OMX_DEVEL_CHANNEL }}
+        run: |
+          [[ $LEVEL =~ ^devel/[a-z0-9-]+$ ]] \
+            || { echo "::error::OMX_DEVEL_CHANNEL is '$LEVEL', not devel/<wave>: LinuxSampler publishes into a wave's devel channel first, never the channel root"; exit 1; }
+
+      - uses: ./.github/actions/release-preflight
+        with:
+          publish: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+          require-tag: 'false'
+          target: Open-Mixer/open-mixer.github.io
+          channel-level: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          pages-token: ${{ secrets.PAGES_TOKEN }}
+
+  # The cells this run builds, and what it skips: the quick set while OMX_RELEASE_MATRIX is quick, the whole matrix with
+  # full (ruling D25, docs/release-operations.md). The build set, so release-matrix; the whole matrix, written once here; quick.txt cuts it while a wave is quick.
+  plan:
+    name: Plan the cells
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cells: ${{ steps.matrix.outputs.cells }}
+      releases: ${{ steps.matrix.outputs.releases }}
+      count: ${{ steps.matrix.outputs.count }}
+      set: ${{ steps.matrix.outputs.set }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: matrix
+        uses: ./.github/actions/release-matrix
+        with:
+          kind: deb
+          matrix: ${{ inputs.matrix }}
+          wave: ${{ vars.OMX_RELEASE_MATRIX }}
+          releases: '["trixie"]'
+          arches: '["amd64", "arm64"]'
+
+  build:
+    name: Build (${{ matrix.suite }}, ${{ matrix.arch }})
+    needs: [preflight, plan]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || github.event.pull_request.head.repo.fork && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    container:
+      image: debian:${{ matrix.suite }}
+      # the check runs jackd, whose segments live in /dev/shm, more than Docker's 64 MB default
+      options: --shm-size=1g
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.cells) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the build tools
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl git dpkg-dev debhelper build-essential lintian
+
+      - uses: actions/checkout@v4
+
+      # libgig-static first: the two LinuxSampler sources link it statically
+      - uses: ./.github/actions/deb-deps
+        with:
+          names: libgig-static linuxsampler linuxsampler-plugins
+
+      - name: Lay the packages out by Debian release
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          mkdir -p "out/$SUITE"
+          # libgig-static is built to link, never published
+          cp dep-debs/linuxsampler_*.deb dep-debs/linuxsampler-lv2_*.deb "out/$SUITE/"
+          # grep reads the whole listing: grep -q would close the pipe early, and pipefail reads dpkg-deb's SIGPIPE
+          dpkg-deb -c dep-debs/linuxsampler-lv2_*.deb | grep ' ./usr/lib/lv2/linuxsampler.lv2/linuxsampler.so$' >/dev/null \
+            || { echo "::error::linuxsampler-lv2 does not carry /usr/lib/lv2/linuxsampler.lv2/linuxsampler.so"; exit 1; }
+          ls "out/$SUITE"
+
+      - name: The installed linuxsampler loads an SFZ gated by two controllers
+        run: |
+          set -euo pipefail
+          apt-get install -y --no-install-recommends jackd2 perl procps
+          packaging/linuxsampler/check.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linuxsampler-debs-${{ matrix.suite }}-${{ matrix.arch }}
+          path: out
+          if-no-files-found: error
+          retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 7 }}
+
+  # KXStudio's linuxsampler crashes, ours does not, ours without r3593 does (tests/linuxsampler-sfz.sh)
+  proof:
+    name: KXStudio's linuxsampler crashes, ours does not, ours without r3593 does
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    container:
+      image: debian:trixie
+      options: --shm-size=1g
+    steps:
+      - name: Install git for the checkout
+        run: apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@v4
+      - run: tests/linuxsampler-sfz.sh
+
+  publish:
+    name: Sign and publish into the wave's devel channel
+    needs: [plan, build, proof]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+    concurrency:
+      group: publish-Open-Mixer/open-mixer.github.io
+      cancel-in-progress: false
+    env:
+      DO_PUBLISH: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linuxsampler-debs-*
+          merge-multiple: true
+          path: collected
+
+      # staged as staging is, into devel/<wave>/deb alone (publish-debs, channel-level)
+      - uses: ./.github/actions/publish-debs
+        with:
+          deb-dir: collected
+          tag: linuxsampler
+          sign: 'true'
+          staging: 'true'
+          channel-level: ${{ vars.OMX_DEVEL_CHANNEL }}
+          suites: ${{ needs.plan.outputs.releases }}
+          # a staged tree takes the quick set alone unless told the run built the full matrix (staged-cells.sh)
+          matrix-set: ${{ needs.plan.outputs.set }}
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+
+  publish-dry-run:
+    name: Assemble the unsigned tree, nothing is published
+    needs: [plan, build, proof]
+    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: debian:trixie
+    env:
+      DO_PUBLISH: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: linuxsampler-debs-*
+          merge-multiple: true
+          path: collected
+
+      - uses: ./.github/actions/publish-debs
+        with:
+          deb-dir: collected
+          tag: linuxsampler
+          sign: 'false'
+          staging: 'true'
+          suites: ${{ needs.plan.outputs.releases }}
+          # a staged tree takes the quick set alone unless told the run built the full matrix (staged-cells.sh)
+          matrix-set: ${{ needs.plan.outputs.set }}
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linuxsampler-unsigned-apt-tree
+          path: build/repo/**
+          if-no-files-found: error
+          retention-days: 7
