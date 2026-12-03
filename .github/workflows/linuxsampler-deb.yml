@@ -119,7 +119,8 @@ jobs:
           mkdir -p "out/$SUITE"
           # libgig-static is built to link, never published
           cp dep-debs/linuxsampler_*.deb dep-debs/linuxsampler-lv2_*.deb "out/$SUITE/"
-          dpkg-deb -c dep-debs/linuxsampler-lv2_*.deb | grep -q ' ./usr/lib/lv2/linuxsampler.lv2/linuxsampler.so$' \
+          # grep reads the whole listing: grep -q would close the pipe early, and pipefail reads dpkg-deb's SIGPIPE
+          dpkg-deb -c dep-debs/linuxsampler-lv2_*.deb | grep ' ./usr/lib/lv2/linuxsampler.lv2/linuxsampler.so$' >/dev/null \
             || { echo "::error::linuxsampler-lv2 does not carry /usr/lib/lv2/linuxsampler.lv2/linuxsampler.so"; exit 1; }
           ls "out/$SUITE"
 
