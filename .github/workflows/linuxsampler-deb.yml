@@ -11,20 +11,14 @@ name: LinuxSampler DEBs
 #
 # A push of a tag `linuxsampler-*` publishes into devel/<wave>/deb, <wave> being the repository variable
 # OMX_DEVEL_CHANNEL (devel/<wave>), and nowhere else: devel first, the coordinator promotes (promote-wave.yml with
-# packages, then promote-staged.yml). With the variable unset the tag publishes nothing and says so. A pull request
-# that touches the packaging, and a run by hand, are dry runs: they build, check and assemble an unsigned tree as an
-# artifact and sign and push nothing (docs/release-operations.md, "Publish only by tagging").
+# packages, then promote-staged.yml). With the variable unset the tag publishes nothing and says so. A run by hand is a
+# dry run: it builds, checks and assembles an unsigned tree as an artifact and signs and pushes nothing
+# (docs/release-operations.md, "Publish only by tagging"). No pull request runs it: the trigger gate keeps
+# pull_request to the one lint (.github/actions/trigger-gate).
 
 on:
   push:
     tags: ['linuxsampler-*']
-  pull_request:
-    paths:
-      - 'packaging/linuxsampler/**'
-      - 'packaging/linuxsampler-plugins/**'
-      - 'packaging/libgig-static/**'
-      - '.github/workflows/linuxsampler-deb.yml'
-      - 'tests/linuxsampler-sfz.sh'
   workflow_dispatch:
     inputs:
       matrix:
