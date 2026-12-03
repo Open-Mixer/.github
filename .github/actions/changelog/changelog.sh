@@ -10,7 +10,7 @@
 #
 # The release notes are a short human summary, never a commit list (owner ruling 2026-12-03, #394): summary prints each
 # bullet of the top entry of the changelog the tree carries (the spec's %changelog, debian/changelog or CHANGELOG.md;
-# -s auto takes the first the tree has) as one plain paragraph, and refuses an entry that holds no bullet or more than
+# -s auto takes the first the tree has, a spec only when its %changelog holds an entry) as one plain paragraph, and refuses an entry that holds no bullet or more than
 # MAX_BULLETS, the same bound the version-raise tool holds a changelog entry to (owner ruling 2026-12-03).
 #
 # <ref> is a tag or HEAD (default HEAD). The range is <previous tag>..<ref>, merge commits left out; with no
@@ -75,8 +75,16 @@ def kind_of(path):
 
 
 named = {"spec": spec_in(), "deb": "debian/changelog", "md": "CHANGELOG.md"}
+def has_entry(p):
+    """a spec counts only when its %changelog holds an entry: one kept as the bare heading the build fills is skipped"""
+    if not p.endswith(".spec"):
+        return True
+    text = git("show", "%s:%s" % (ref, p)) or ""
+    return re.search(r"(?ms)^%changelog\s*$.*?^\* ", text) is not None
+
+
 if source == "auto":
-    path = next((p for p in (named["spec"], named["deb"], named["md"]) if p and p in files), None)
+    path = next((p for p in (named["spec"], named["deb"], named["md"]) if p and p in files and has_entry(p)), None)
     if not path:
         die("%s at %s has no changelog to take the release summary from: no packaging/<name>.spec, debian/changelog "
             "or CHANGELOG.md" % (tree, ref))

@@ -127,6 +127,10 @@ spec_entry 0 > packaging/demo.spec   # the working tree changed, as a build rewr
 git checkout -q -- packaging/demo.spec
 ok "summary: read from the tag, never the working tree"
 
+printf 'Name: demo\nVersion: 1.4.0\n\n%%changelog\n' > packaging/demo.spec; git commit -qam "bare heading"; git tag v1.4.1
+[ "$("$tool" summary -C . v1.4.1 2>/dev/null)" = "$(printf 'Deb point one\n\nDeb point two, folded over two lines')" ] || fail "auto did not pass a bare %changelog heading to debian/changelog"
+"$tool" summary -C . -s spec v1.4.1 >/dev/null 2>&1 && fail "-s spec passed a bare heading"
+ok "summary: auto skips a spec whose %changelog is the bare heading the build fills; -s spec refuses it"
 spec_entry 0 > packaging/demo.spec; git commit -qam "empty entry"; git tag v1.5.0
 "$tool" summary -C . v1.5.0 >/dev/null 2>"$work/err" && fail "an entry with no bullet passed"
 grep -q 'holds no bullet' "$work/err" || fail "empty refusal unnamed: $(cat "$work/err")"
