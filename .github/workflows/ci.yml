@@ -95,6 +95,7 @@ jobs:
       - run: tests/resolve-base.sh
       - run: tests/base-fingerprint.sh
       - run: tests/base-fingerprint-callers.sh
+      - run: tests/base-fingerprint-image.sh
       - run: tests/v1-not-behind.sh
       - run: tests/same-pass.sh
       - run: tests/eslint-standard.sh
