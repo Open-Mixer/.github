@@ -4,7 +4,10 @@
 """Generated lower-layer floors for debs (owner ruling 2026-11-26, .github#312), the twin of build-rpm/floors.sh.
 
     floors-deb.py apply-deb <deb>...       every bare name in a BUILT package's Depends/Pre-Depends (DEBIAN/control) that
-                                           is an installed OpenMixer package becomes "<name> (>= <its upstream version>)";
+                                           is an OpenMixer package becomes "<name> (>= <its upstream version>)": the
+                                           installed version, or, for a runtime-only dependency the build root does
+                                           not install, the newest an openmixer.org source serves (dpkg's order; owner
+                                           ruling 2026-12-03, .github#399);
                                            each .deb is unpacked, floored and packed again in place. The source tree's
                                            debian/control is never touched, so a repository's own no-typed-floors test,
                                            which runs inside the build, still reads its bare names
@@ -13,15 +16,16 @@
                                            .debs its .buildinfo lists, rewritten from the files beside it (a repacked .deb
                                            changed them; both files are unsigned at this point, -uc -us)
     floors-deb.py apply <debian/control>   the same on a control file (the tests' entry; build-deb.sh uses apply-deb)
-    floors-deb.py check <deb>...           fails, naming each, a built package depending on an installed OpenMixer
-                                           package with no version
+    floors-deb.py check <deb>...           fails, naming each, a built package depending on an OpenMixer package
+                                           (installed or served) with no version
 
 An OpenMixer package is one whose installed version apt took from an openmixer.org source, or that was installed from a
 local file (the contract-bootstrap siblings: no source but /var/lib/dpkg/status). The floor is the upstream version: a
 staged sibling's +git/~git suffix and a Debian revision are dropped, so the floor still holds once the real version is
 the channel's. An alternative (a | b), a versioned name, a substvar (${...}) and an architecture-qualified name are left
 as they are. The source stanza (Build-Depends) is never touched. Exit 0 done, 1 a check found one, 2 usage.
-FLOORS_DPKG_QUERY, FLOORS_APT_CACHE, FLOORS_DPKG_DEB name the tools (tests).
+A name not installed at all is ours when an openmixer.org source serves it; a name installed from Debian is not, whatever
+our channel also serves. FLOORS_DPKG_QUERY, FLOORS_APT_CACHE, FLOORS_DPKG_DEB, FLOORS_DPKG name the tools (tests).
 """
 import os
 import re
@@ -31,6 +35,7 @@ import sys
 DPKG_QUERY = os.environ.get('FLOORS_DPKG_QUERY', 'dpkg-query')
 APT_CACHE = os.environ.get('FLOORS_APT_CACHE', 'apt-cache')
 DPKG_DEB = os.environ.get('FLOORS_DPKG_DEB', 'dpkg-deb')
+DPKG = os.environ.get('FLOORS_DPKG', 'dpkg')
 PLAIN = re.compile(r'^[a-z0-9][a-z0-9.+-]+$')
 FIELDS = ('Depends', 'Pre-Depends')
 
@@ -53,8 +58,36 @@ def installed_sources(policy):
     return out
 
 
+def upstream(version):
+    """The floor's form of a version: the staged +git/~git suffix and the Debian revision dropped."""
+    up = re.split(r'[+~]git', version)[0]
+    return up.rsplit('-', 1)[0] if '-' in up else up
+
+
+def served_versions(policy):
+    """Every version apt-cache policy's version table lists with an openmixer.org source."""
+    out, cur = [], None
+    for line in policy.splitlines():
+        m = re.match(r'^ (?:\*\*\*| {3}) (\S+) -?\d+$', line)
+        if m:
+            cur = m.group(1)
+        elif cur and re.match(r'^ {8}-?\d+ ', line) and 'openmixer.org' in line and cur not in out:
+            out.append(cur)
+    return out
+
+
+def newest(versions):
+    """The highest by dpkg's own order (dpkg --compare-versions: the one comparator, never a string sort)."""
+    best = None
+    for v in versions:
+        if best is None or subprocess.run([DPKG, '--compare-versions', v, 'gt', best]).returncode == 0:
+            best = v
+    return best
+
+
 def ours(name, cache={}):
-    """The upstream version of an installed OpenMixer package, else None."""
+    """The upstream version of an installed OpenMixer package; for a name not installed at all, of the newest version
+    an openmixer.org source serves; else None."""
     if name in cache:
         return cache[name]
     v = run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', name).strip()
@@ -63,8 +96,10 @@ def ours(name, cache={}):
         inst = v.split()[-1]
         sources = installed_sources(run(APT_CACHE, 'policy', name))
         if any('openmixer.org' in src for src in sources) or sources == ['/var/lib/dpkg/status']:
-            up = re.split(r'[+~]git', inst)[0]
-            got = up.rsplit('-', 1)[0] if '-' in up else up
+            got = upstream(inst)
+    elif not v:
+        top = newest(served_versions(run(APT_CACHE, 'policy', name)))
+        got = upstream(top) if top else None
     cache[name] = got
     return got
 
@@ -78,7 +113,7 @@ def floor_field(value, sep=',\n '):
         if '|' not in d and '(' not in d and '$' not in d and ':' not in d and PLAIN.match(d):
             v = ours(d)
             if v:
-                print(f'floor: {d} (>= {v}) (installed in the build root)')
+                print(f'floor: {d} (>= {v}) (installed in the build root, else the newest its openmixer sources serve)')
                 out.append(f'{d} (>= {v})')
                 n += 1
                 continue
