@@ -34,6 +34,8 @@ esac
 
 # check <name> <expected verdict, 0 LOADS or 1 CRASH>
 check() {
+    # the builds' Build-Depends take libjack-dev, JACK1's, which removes jackd2: the check needs it back
+    apt-get install -y -qq --no-install-recommends jackd2 >/dev/null
     "$here/packaging/linuxsampler/check.sh" | tee "$work/check.out"
     local rc=${PIPESTATUS[0]}
     if [ "$rc" = "$2" ]; then ok "$1"; else bad "$1 (check.sh exit $rc, wanted $2)"; fi

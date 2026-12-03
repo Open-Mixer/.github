@@ -18,7 +18,9 @@ set -uo pipefail
 command -v linuxsampler >/dev/null || { echo "check: no linuxsampler installed" >&2; exit 2; }
 command -v jackd >/dev/null || { echo "check: no jackd installed" >&2; exit 2; }
 work=$(mktemp -d)
-port=${LSCP_PORT:-8888}
+# a port of its own: a sampler that died holding a connection leaves its port in TIME_WAIT, and LinuxSampler binds
+# without SO_REUSEADDR, so the next run on the same port waits 180 s for it and gives up
+port=${LSCP_PORT:-$((20000 + $$ % 10000))}
 
 # a 1 s, 440 Hz, 16-bit mono tone at 48 kHz, -6 dBFS
 perl -e '
@@ -83,7 +85,7 @@ stop
 load=$(sed -n "/^> LOAD INSTRUMENT/{n;p}" "$work/lscp.out")
 if [ "$alive" = 0 ]; then
     echo "check: CRASH, linuxsampler died loading an SFZ gated by two controllers"
-    tail -3 "$work/ls.log" | sed 's/^/check: /'
+    { tail -3 "$work/ls.log"; echo; } | sed 's/^/check: /'
     exit 1
 fi
 if [ "${load%%[[:space:]]*}" != OK ] || ! grep -q '^INSTRUMENT_STATUS: 100$' "$work/lscp.out"; then
