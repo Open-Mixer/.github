@@ -76,7 +76,7 @@ for wf in sys.argv[1:]:
                 "steps.devel.outputs.version": "1.2.0" if run != "a push to main" and run != "a push of a tag" else "",
                 "needs.preflight.outputs.skip": "false", "inputs.verify-install": True,
                 # the devel matrix switch unset: every run as before (owner ruling 2026-11-26; on, below)
-                "vars.OMX_DEVEL_MATRIX": "", "inputs.enabled": True}
+                "vars.OMX_DEVEL_MATRIX": "", "inputs.enabled": True, "inputs.candidate": "", "github.sha": "c0ffee0"}
 
     def step(job, pred):
         hits = [s for s in jobs[job]["steps"] if pred(s)]
