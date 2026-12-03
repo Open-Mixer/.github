@@ -27,6 +27,8 @@ if not bd or fp[0] < bd[0]:
 w = steps[fp[0]].get('with', {})
 if 'needs.preflight.outputs.devel-channel' not in str(w.get('channel', '')) or "'staging'" not in str(w.get('channel', '')):
     sys.exit('%s: base-fingerprint channel is not the devel channel, else staging: %r' % (wf, w.get('channel')))
+if str(w.get('container', '')).replace(' ', '') != '${{job.container.id}}':
+    sys.exit('%s: base-fingerprint is not handed the job container (container: job.container.id): %r' % (wf, w.get('container')))
 if 'needs.preflight.outputs.devel-base' not in str(w.get('bases', '')):
     sys.exit('%s: base-fingerprint bases is not the preflight devel-base: %r' % (wf, w.get('bases')))
 P

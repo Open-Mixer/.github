@@ -575,6 +575,8 @@ jobs:
         with:
           channel: ${{ needs.preflight.outputs.devel-channel || ((inputs.staged || inputs.staging || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && 'staging' || '') }}
           bases: ${{ needs.preflight.outputs.devel-base }}
+          # the image this job ran in, read from the daemon by its container id (#404)
+          container: ${{ job.container.id }}
 
       - name: Refuse an empty build, and one of another architecture
         if: ${{ !inputs.bootstrap-only }}
