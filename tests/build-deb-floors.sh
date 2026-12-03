@@ -4,8 +4,10 @@
 # Generated lower-layer floors for debs (.github#312): floors-deb.py apply gives every bare Depends of an installed
 # OpenMixer package (apt took it from openmixer.org, or a local file) "(>= <upstream version>)", the staged +git suffix
 # dropped, and leaves a Debian package, an alternative, a substvar, a versioned name and the source stanza as they are;
-# check fails a deb depending on an OpenMixer package with no version and passes a floored one. The tools are fakes.
-# Sabotage: an apply that floors nothing turns the omx-contract arm red.
+# check fails a deb depending on an OpenMixer package with no version and passes a floored one. A runtime-only
+# dependency the build root does not install gets the newest version an openmixer.org source serves, by dpkg's order
+# (0.23.10 above 0.23.9; .github#399); one only Debian serves stays bare. The tools are fakes (dpkg is the real one
+# when present). Sabotage: an apply that floors nothing turns the omx-contract arm red; a string max picks 0.23.9.
 #
 #   tests/build-deb-floors.sh
 set -euo pipefail
@@ -72,6 +74,35 @@ if python3 "$F" check "$work/bare.deb" > "$work/out" 2>&1; then fail "check pass
 grep -q 'bare.deb Depends omx-contract with no version' "$work/out" || fail "check does not name it: $(cat "$work/out")"
 python3 "$F" check "$work/good.deb" > "$work/out" 2>&1 || fail "check refused a floored deb: $(cat "$work/out")"
 echo "ok   check: an unversioned OpenMixer dependency fails, a floored one passes"
+
+# a runtime-only dependency: not installed, served by openmixer.org at 0.23.9 and 0.23.10, by Debian at 9.9
+cat > "$work/apt-cache2" <<'X'
+#!/bin/bash
+n=${@: -1}
+case $n in
+  plugin-hostd-contract) printf '%s\n' "$n:" '  Installed: (none)' '  Candidate: 0.23.10-1' '  Version table:' \
+      '     0.23.9-1 500' '        500 https://www.openmixer.org/deb trixie/main amd64 Packages' \
+      '     0.23.10-1 500' '        500 https://www.openmixer.org/staging/deb trixie/main amd64 Packages' \
+      '     9.9-1 100' '        100 http://deb.debian.org/debian trixie/main amd64 Packages' ;;
+  only-debian) printf '%s\n' "$n:" '  Installed: (none)' '  Version table:' '     2.0-1 500' '        500 http://deb.debian.org/debian trixie/main amd64 Packages' ;;
+esac
+X
+chmod +x "$work/apt-cache2"
+# shellcheck disable=SC2016 # the fake's own text, expanded when it runs
+command -v dpkg >/dev/null || { printf '#!/bin/bash\n# --compare-versions a gt b, for the fixtures: sort -V\n[ "$2" != "$4" ] && [ "$(printf "%%s\\n" "$2" "$4" | sort -V | tail -1)" = "$2" ]\n' > "$work/dpkg"; chmod +x "$work/dpkg"; export FLOORS_DPKG=$work/dpkg; }
+printf '%s\n' 'Package: demo' 'Architecture: all' 'Depends: plugin-hostd-contract, only-debian' > "$work/control2"
+FLOORS_APT_CACHE=$work/apt-cache2 python3 "$F" apply "$work/control2" > "$work/out"
+grep -qx 'Depends: plugin-hostd-contract (>= 0.23.10),' "$work/control2" || fail "a runtime-only dependency got no floor at the newest served: $(cat "$work/control2")"
+grep -qx ' only-debian' "$work/control2" || fail "a Debian-only dependency was floored: $(cat "$work/control2")"
+echo 'plugin-hostd-contract' > "$work/served.deb.depends"
+if FLOORS_APT_CACHE=$work/apt-cache2 python3 "$F" check "$work/served.deb" > "$work/out" 2>&1; then fail "check passed a deb depending on a served OpenMixer package bare"; fi
+echo "ok   apply/check: a runtime-only dependency floored at the newest an openmixer.org source serves; a Debian-only one left"
+sed 's/^    best = None$/    return max(versions) if versions else None/' "$F" > "$work/sab-max.py"
+! cmp -s "$F" "$work/sab-max.py" || fail "the string-max sabotage did not apply"
+printf '%s\n' 'Package: demo' 'Architecture: all' 'Depends: plugin-hostd-contract' > "$work/control3"
+FLOORS_APT_CACHE=$work/apt-cache2 python3 "$work/sab-max.py" apply "$work/control3" > /dev/null
+grep -q 'plugin-hostd-contract (>= 0.23.9)' "$work/control3" || fail "the string-max sabotage did not take: $(cat "$work/control3")"
+echo "ok   sabotage: a string max floors at 0.23.9, the runtime-only arm goes red"
 
 # apply-deb on a real package (needs dpkg-deb): the BUILT control gets the floors on one line, the package still
 # unpacks, and two repacks with one SOURCE_DATE_EPOCH are the same bytes
