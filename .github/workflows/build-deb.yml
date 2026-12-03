@@ -555,6 +555,14 @@ jobs:
           staged: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           dry-run: ${{ env.RELEASE_TAG == '' }}
 
+      # the base this build ran on (a devel wave developed on ONE base, section 5; #395): right after the build action
+      # installed the build dependencies, one artifact base-fingerprint-build-<cell> the merge door's reader compares
+      - uses: Open-Mixer/.github/.github/actions/base-fingerprint@openmixer-v1
+        if: ${{ !inputs.bootstrap-only }}
+        with:
+          channel: ${{ needs.preflight.outputs.devel-channel || ((inputs.staged || inputs.staging || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && 'staging' || '') }}
+          bases: ${{ needs.preflight.outputs.devel-base }}
+
       # the full matrix never goes out on top of a version the channel has for the quick set alone: the cells the
       # dependency lacks could not install what this release publishes (docs/release-operations.md)
       - uses: Open-Mixer/.github/.github/actions/quick-deps@openmixer-v1
