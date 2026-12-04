@@ -29,6 +29,13 @@ inputs:
   attempts:
     description: how many times the push is tried
     default: '6'
+  size-limit-mib:
+    description: >-
+      The most the channel's tree may weigh after this commit, in MiB. GitHub Pages refuses a site artifact above
+      1 GB (2026-12-04: the site reached 2.94 GB and build 47355133269 was refused, so nothing published went live);
+      900 keeps headroom. A commit above it that is bigger than the commit it was made on is refused before the
+      push; one that shrinks the channel (a prune, a purge) passes, so the cut can always land.
+    default: '900'
 
 outputs:
   commit:
@@ -49,6 +56,7 @@ runs:
         WHAT: ${{ inputs.what }}
         REBUILD: ${{ inputs.rebuild }}
         ATTEMPTS: ${{ inputs.attempts }}
+        SIZE_LIMIT_MIB: ${{ inputs.size-limit-mib }}
       run: |
         set -o pipefail
         git -C build/channel add -A "$WHAT"
@@ -69,7 +77,21 @@ runs:
           -c user.signingkey="$SITE_KEY_ID" commit -q -S -m "$WHAT: publish $TAG (${GITHUB_REPOSITORY##*/})"
         auth=$(printf 'x-access-token:%s' "$PUBLISH_TOKEN" | base64 -w0)
         echo "::add-mask::$auth"
+        # the bytes of every file a commit's tree holds (what Pages uploads), and the gate on them
+        tree_bytes() { git -C build/channel ls-tree -r -l "$1" | awk '$2 == "blob" { s += $4 } END { print s + 0 }'; }
+        size_gate() {
+          [[ $SIZE_LIMIT_MIB =~ ^[1-9][0-9]*$ ]] || { echo "::error::size-limit-mib is a whole number of MiB, not '$SIZE_LIMIT_MIB'"; return 1; }
+          local after before limit=$((SIZE_LIMIT_MIB * 1048576))
+          after=$(tree_bytes HEAD)
+          before=$(git -C build/channel rev-parse -q --verify 'HEAD^' > /dev/null && tree_bytes 'HEAD^' || echo 0)
+          if [ "$after" -gt "$limit" ] && [ "$after" -gt "$before" ]; then
+            echo "::error::$WHAT: publish $TAG would leave $CHANNEL at $((after / 1048576)) MiB (from $((before / 1048576)) MiB), above the $SIZE_LIMIT_MIB MiB limit: GitHub Pages refuses a site above 1 GB. Nothing was pushed; prune the channel first (open-mixer.github.io prune.yml)."
+            return 1
+          fi
+          echo "channel size: $((before / 1048576)) MiB -> $((after / 1048576)) MiB (limit $SIZE_LIMIT_MIB MiB)"
+        }
         push() {
+          size_gate || exit 1
           git -C build/channel -c http.https://github.com/.extraheader="AUTHORIZATION: basic $auth" \
             push origin "HEAD:refs/heads/$BRANCH"
         }
