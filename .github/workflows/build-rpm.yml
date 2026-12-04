@@ -245,6 +245,9 @@ jobs:
       count: ${{ steps.matrix.outputs.count }}
       # the version a merge to devel publishes, empty for every other run (.github#289)
       devel-version: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && steps.devel.outputs.version || '' }}
+      # the version a wave line's candidate builds, the real package of its head (#395): the same tree-version the build
+      # read, empty for every other run; the install check requires it, with the build record naming the candidate
+      candidate-version: ${{ inputs.candidate != '' && steps.devel.outputs.version || '' }}
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
       # green with a notice (release-preflight); the pull request into devel is where the missing bump is red
       skip: ${{ steps.preflight.outputs.skip }}
@@ -934,6 +937,12 @@ jobs:
           BINARIES: ${{ inputs.binary-names }}
           BASE_URL: ${{ inputs.base-url }}
           DEVEL_VERSION: ${{ needs.preflight.outputs.devel-version }}
+          # a wave line's candidate: the real package of its head, its version the tree-version the build read, its
+          # identity the build record the publish wrote into the wave's tree (built-commit = the candidate)
+          CANDIDATE: ${{ inputs.candidate }}
+          CANDIDATE_VERSION: ${{ needs.preflight.outputs.candidate-version }}
+          # the repository files add-openmixer wrote: the baseurl of the one the package came from names its tree
+          REPOS_DIR: /etc/yum.repos.d
           # a wave's staged build comes from its devel channel (openmixer-devel*), any other from staging
           FROM: ${{ needs.preflight.outputs.devel-channel != '' && 'openmixer-devel' || 'openmixer-staging' }}
         run: |
@@ -954,6 +963,21 @@ jobs:
               ver=$(rpm -q --qf '%{VERSION}' "$bin")
               # shellcheck disable=SC2015 # either test failing is the error
               [ "$ver" = "$DEVEL_VERSION" ] && [ "${rel#*.git}" = "$rel" ] || { echo "::error::$bin $ver-$rel is not the real $DEVEL_VERSION a merge to devel publishes"; exit 1; }
+            elif [ -n "$CANDIDATE" ]; then
+              # a wave line's candidate (#395): the real version its tree packages, no snapshot stamp, and the wave tree's
+              # build record of that version names THIS head: a record left by another head of the same version is refused
+              [ "$FROM" = openmixer-devel ] || { echo "::error::the candidate $CANDIDATE was not published into a wave's devel channel"; exit 1; }
+              [ -n "$CANDIDATE_VERSION" ] || { echo "::error::the candidate $CANDIDATE has no version: the preflight read none from its tree"; exit 1; }
+              ver=$(rpm -q --qf '%{VERSION}' "$bin")
+              # shellcheck disable=SC2015 # either test failing is the error
+              [ "$ver" = "$CANDIDATE_VERSION" ] && [ "${rel#*.git}" = "$rel" ] || { echo "::error::$bin $ver-$rel is not the real $CANDIDATE_VERSION the candidate $CANDIDATE built"; exit 1; }
+              # the record of the tree the package was installed from: its repository's baseurl up to /fedora/ (installed-source)
+              baseurl=$(awk -v id="[$repo]" '$0 == id { s = 1; next } /^\[/ { s = 0 } s && sub(/^baseurl *= */, "") { print; exit }' "$REPOS_DIR"/*.repo || true)
+              [ "${baseurl%%/fedora/*}" != "$baseurl" ] || { echo "::error::$bin came from $repo, whose baseurl '$baseurl' names no channel tree to read its build record from"; exit 1; }
+              rec=${baseurl%%/fedora/*}/built/$NAME/$ver.commit
+              got=$(curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 "$rec" | tr -d '[:space:]') ||
+                { echo "::error::$bin $ver: no build record at $rec, so nothing says the candidate $CANDIDATE built it"; exit 1; }
+              [ "$got" = "$CANDIDATE" ] || { echo "::error::$bin $ver-$rel is the build of ${got:-nothing}, not of the candidate $CANDIDATE ($rec)"; exit 1; }
             else
               short=$(printf '%s\n' "$rel" | sed -n 's/.*\.git[0-9]\{1,\}\.\([0-9a-f]\{7,\}\)\..*/\1/p')
               # shellcheck disable=SC2015 # either test failing is the error

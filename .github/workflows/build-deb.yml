@@ -258,6 +258,9 @@ jobs:
       count: ${{ steps.matrix.outputs.count }}
       # the version a merge to devel publishes, empty for every other run (.github#289)
       devel-version: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && steps.devel.outputs.version || '' }}
+      # the version a wave line's candidate builds, the real package of its head (#395): the same tree-version the build
+      # read, empty for every other run; the install check requires it, with the build record naming the candidate
+      candidate-version: ${{ inputs.candidate != '' && steps.devel.outputs.version || '' }}
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
       # green with a notice (release-preflight); the pull request into devel is where the missing bump is red
       skip: ${{ steps.preflight.outputs.skip }}
@@ -933,8 +936,20 @@ jobs:
           URL: ${{ inputs.base-url }}/${{ needs.preflight.outputs.devel-channel || 'staging' }}/deb
           SUITE: ${{ matrix.suite }}
           DEVEL_VERSION: ${{ needs.preflight.outputs.devel-version }}
+          # a wave line's candidate: the real package of its head, its version the tree-version the build read, its
+          # identity the build record the publish wrote into the wave's tree (built-commit = the candidate)
+          CANDIDATE: ${{ inputs.candidate }}
+          CANDIDATE_VERSION: ${{ needs.preflight.outputs.candidate-version }}
+          DEVEL_CHANNEL: ${{ needs.preflight.outputs.devel-channel }}
         run: |
           set -o pipefail
+          # the real version this run staged: a merge to devel's, or a wave line candidate's (#395); empty for a snapshot
+          real=$DEVEL_VERSION what="a merge to devel staged"
+          if [ -n "$CANDIDATE" ]; then
+            [ -n "$DEVEL_CHANNEL" ] || { echo "::error::the candidate $CANDIDATE was not published into a wave's devel channel"; exit 1; }
+            [ -n "$CANDIDATE_VERSION" ] || { echo "::error::the candidate $CANDIDATE has no version: the preflight read none from its tree"; exit 1; }
+            real=$CANDIDATE_VERSION what="the candidate $CANDIDATE built"
+          fi
           for bin in ${BINARIES:-$NAME}; do
             ok=
             for try in $(seq 1 20); do
@@ -943,17 +958,17 @@ jobs:
               # dispatch, the real <version> itself for a merge to devel (built once, .github#289), pinned from staging
               cand=$(apt-cache policy "$bin" | awk '/Candidate:/ {print $2}')
               short=$(printf '%s\n' "$cand" | sed -n 's/.*+git[0-9]\{1,\}\.\([0-9a-f]\{7,\}\).*/\1/p')
-              if [ -n "$DEVEL_VERSION" ]; then
+              if [ -n "$real" ]; then
                 # the version read (tree-version) carries no Debian revision, the package may: <version> (native) or
                 # <version>-<revision>; a revision that is no Debian revision (empty, a snapshot stamp) cannot be told
                 # from another build and is refused by name
                 mine=
                 case $cand in
-                  "$DEVEL_VERSION") mine=1 ;;
-                  "$DEVEL_VERSION"-*)
-                    rev=${cand#"$DEVEL_VERSION"-}
+                  "$real") mine=1 ;;
+                  "$real"-*)
+                    rev=${cand#"$real"-}
                     if [[ $rev =~ ^[0-9][0-9A-Za-z.+~]*$ ]] && [[ $rev != *git* ]]; then mine=1
-                    else echo "::error::the candidate $bin $cand carries $DEVEL_VERSION with '-$rev', which is no Debian revision of it: not the real $DEVEL_VERSION a merge to devel staged"; exit 1; fi ;;
+                    else echo "::error::the candidate $bin $cand carries $real with '-$rev', which is no Debian revision of it: not the real $real $what"; exit 1; fi ;;
                 esac
               else mine=$([ -n "$short" ] && [ "${GITHUB_SHA#"$short"}" != "$GITHUB_SHA" ] && echo 1); fi
               if [ -n "$mine" ] && apt-get install -y --no-install-recommends "$bin=$cand"; then
@@ -964,6 +979,13 @@ jobs:
             done
             [ -n "$ok" ] || { echo "::error::the staged $bin of $GITHUB_SHA does not install from $URL in a clean debian $SUITE"; exit 1; }
             apt-cache policy "$bin" | grep -B1 -A1 "${URL#*://*/}" || true
+            if [ -n "$CANDIDATE" ]; then
+              # the wave tree's build record of the version names THIS head: a record another head of the same version
+              # left is refused (record-built.sh keys it by the version without epoch or revision, the tree-version)
+              got=$(curl -fsS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 "$URL/built/$NAME/$real.commit" | tr -d '[:space:]') ||
+                { echo "::error::$bin $real: no build record at $URL/built/$NAME/$real.commit, so nothing says the candidate $CANDIDATE built it"; exit 1; }
+              [ "$got" = "$CANDIDATE" ] || { echo "::error::$bin $real is the build of ${got:-nothing}, not of the candidate $CANDIDATE ($URL/built/$NAME/$real.commit)"; exit 1; }
+            fi
           done
 
   # A tag that ends without packages must not be silent: the repository gets an issue naming the tag and the
