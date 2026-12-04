@@ -47,6 +47,7 @@ jobs:
       - run: tests/scan-open-pr-subjects.sh
       - run: tests/fedora-cells.sh
       - run: tests/installed-source.sh
+      - run: tests/candidate-install-check.sh
       - run: tests/fedora-workflow-check.sh
       - run: tests/devel-base-check.sh
       - run: tests/jobs.sh
