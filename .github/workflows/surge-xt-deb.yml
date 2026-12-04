@@ -106,6 +106,10 @@ jobs:
           # a pull request into devel, or a dispatch off main, in a wave reads that wave's devel channel and its base above staging
           devel-channel: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_CHANNEL || '' }}
           devel-base: ${{ ((startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')) && vars.OMX_DEVEL_BASE || '' }}
+          # DEVEL-HOME-MARK: a wave whose home is the cluster's package repository reads its trees there, never Pages
+          devel-home: ${{ vars.OMX_DEVEL_HOME }}
+          devel-home-url: ${{ vars.OMX_DEVEL_HOME_URL }}
+          cluster-ca: ${{ vars.OMX_CLUSTER_CA_PEM }}
 
       - name: Load the plugin in the hosts' scanners
         run: |

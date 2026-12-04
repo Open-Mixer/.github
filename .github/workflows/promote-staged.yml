@@ -692,6 +692,10 @@ jobs:
           # the promoted version is verified from production: only a pull request into devel (never a promotion) reads a wave and its base
           devel-channel: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_CHANNEL || '' }}
           devel-base: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_BASE || '' }}
+          # DEVEL-HOME-MARK: a wave whose home is the cluster's package repository reads its trees there, never Pages
+          devel-home: ${{ vars.OMX_DEVEL_HOME }}
+          devel-home-url: ${{ vars.OMX_DEVEL_HOME_URL }}
+          cluster-ca: ${{ vars.OMX_CLUSTER_CA_PEM }}
           base-url: ${{ inputs.base-url }}
 
       - name: Install the promoted version from the channel
@@ -746,6 +750,10 @@ jobs:
           # the promoted version is verified from production: only a pull request into devel (never a promotion) reads a wave and its base
           devel-channel: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_CHANNEL || '' }}
           devel-base: ${{ (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && vars.OMX_DEVEL_BASE || '' }}
+          # DEVEL-HOME-MARK: a wave whose home is the cluster's package repository reads its trees there, never Pages
+          devel-home: ${{ vars.OMX_DEVEL_HOME }}
+          devel-home-url: ${{ vars.OMX_DEVEL_HOME_URL }}
+          cluster-ca: ${{ vars.OMX_CLUSTER_CA_PEM }}
           base-url: ${{ inputs.base-url }}
 
       - name: Install the promoted version from the channel
