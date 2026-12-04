@@ -116,6 +116,10 @@ jobs:
           # a wave's branch reads that wave's devel channel above staging (.github#329)
           devel-channel: ${{ (github.event_name == 'workflow_dispatch' || github.base_ref == 'devel') && vars.OMX_DEVEL_CHANNEL || '' }}
           devel-base: ${{ (github.event_name == 'workflow_dispatch' || github.base_ref == 'devel') && vars.OMX_DEVEL_BASE || '' }}
+          # DEVEL-HOME-MARK: a wave whose home is the cluster's package repository reads its trees there, never Pages
+          devel-home: ${{ vars.OMX_DEVEL_HOME }}
+          devel-home-url: ${{ vars.OMX_DEVEL_HOME_URL }}
+          cluster-ca: ${{ vars.OMX_CLUSTER_CA_PEM }}
       - if: steps.pr.outputs.kept != 'true'
         run: dnf install -y --setopt=install_weak_deps=False omx-contract omx-contract-data ${{ inputs.packages }}
       - if: steps.pr.outputs.kept != 'true'

@@ -80,6 +80,9 @@ inputs:
   staging:
     description: "'true' publishes into the staging channel, staging/rpm of the channel, and never touches rpm/"
     default: 'false'
+  devel-push:
+    description: "'false' with channel-level: the wave's tree is assembled and its packages signed and kept (signed-dir), and NOTHING is pushed to the Pages channel: a devel wave whose home is the cluster's package repository (OMX_DEVEL_HOME=pkgrepo; owner ruling 2026-12-04), where the wave tooling puts this run's signed packages. Anything else pushes as before"
+    default: 'true'
   channel-level:
     description: "devel/<wave> ([a-z0-9-]+) publishes into devel/<wave>/rpm of the channel, the devel channel of that wave, staged as staging is and never touching rpm/ or staging/; empty (the default) leaves the tree to staging"
     default: ''
@@ -269,9 +272,18 @@ runs:
       run: echo "PUBLISH_RPMS_ACTION=$GITHUB_ACTION_PATH" >> "$GITHUB_ENV"
 
     # a wave's devel channel: the one tree channel-level.sh named, committed alone (channel-push adds that path only)
+    # DEVEL-PUSH-MARK: a pkgrepo devel home never writes Pages, so it never waits on a Pages deployment either
+    - name: Push nothing to Pages (devel home pkgrepo)
+      if: inputs.sign == 'true' && inputs.channel-level != '' && inputs.devel-push == 'false'
+      shell: bash
+      env:
+        LEVEL: ${{ inputs.channel-level }}
+      run: |
+        echo "::notice::$LEVEL lives in the cluster's package repository (devel home pkgrepo): nothing is pushed to the Pages channel; the signed packages are kept for the wave tooling's one writer of that level"
+
     - id: push-devel
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
-      if: inputs.sign == 'true' && inputs.channel-level != ''
+      if: inputs.sign == 'true' && inputs.channel-level != '' && inputs.devel-push != 'false'
       with:
         publish-token: ${{ inputs.publish-token }}
         site-gpg-key: ${{ inputs.site-gpg-key }}

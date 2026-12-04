@@ -28,6 +28,14 @@ description: Add the OpenMixer repository to a Fedora or Debian container by ins
 # With devel-base too (space-separated <wave> or devel/<wave>, a wave one step behind another: devel-chain.sh
 # DC_BASE_CHANNEL), each base wave's tree is added below the wave's own and ranked with staging by version (dnf priority 10, staging's; apt: staging's pin raised to the devel pin; add-staging.sh
 # BASE=true), skipped with a notice when it was never published or has been promoted away. devel-base needs devel-channel.
+# DEVEL HOME pkgrepo (owner ruling 2026-12-04: development never depends on GitHub Pages; the repository variable
+# OMX_DEVEL_HOME, which the caller passes as devel-home): the wave's tree and its base waves' trees are read from the
+# cluster's package repository at devel-home-url (the organisation variable OMX_DEVEL_HOME_URL; Pages' own layout there,
+# devel/<wave>/{rpm,deb}, written by the wave tooling alone), never from base-url; the real channel and staging still
+# come from base-url. pkgrepo with no devel-home-url fails the step by name, never a silent read of Pages. The runner
+# must reach that repository (a host or cluster runner, never a GitHub-hosted one) and trust the cluster's CA:
+# cluster-ca (the organisation variable OMX_CLUSTER_CA_PEM, a public certificate) is added to the system's trust first
+# when given. A tree that answers neither 200 nor 404 fails the step by name (add-staging.sh), never a silent fallback.
 
 inputs:
   base-url:
@@ -50,6 +58,15 @@ inputs:
     default: ''
   devel-base:
     description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and ranked with staging by version (priority 10, staging's; a base never outranks a higher version in staging); needs devel-channel"
+    default: ''
+  devel-home:
+    description: "'pkgrepo' reads devel-channel and devel-base from devel-home-url (the cluster's package repository) instead of base-url; anything else (the default, 'pages' or empty) reads them from base-url as before"
+    default: ''
+  devel-home-url:
+    description: "where a pkgrepo devel home serves the wave trees (devel/<wave>/{rpm,deb} under it): the organisation variable OMX_DEVEL_HOME_URL; required with devel-home pkgrepo"
+    default: ''
+  cluster-ca:
+    description: "with devel-home pkgrepo: the PEM of the cluster's CA (organisation variable OMX_CLUSTER_CA_PEM), added to the system's trust before the devel trees are read; empty adds none (the runner trusts it already)"
     default: ''
   unit:
     description: "a release unit's tag build (OMX_RELEASE_UNIT, <source>=<version>,...): each member's packages held at the unit's version, never a newer staged one (unit-pin.sh); empty holds nothing"
@@ -129,10 +146,34 @@ runs:
           apt-cache policy | grep -A1 'staging/deb' || true
         fi
 
+    # DEVEL HOME pkgrepo: a home with no URL is refused by name (the expressions below would read base-url instead)
+    - if: inputs.devel-home == 'pkgrepo' && inputs.devel-channel != '' && inputs.devel-home-url == ''
+      shell: bash
+      run: |
+        echo "::error::devel-home pkgrepo without devel-home-url (the organisation variable OMX_DEVEL_HOME_URL is unset): the wave's tree lives in the cluster's package repository and is never read from Pages"
+        exit 1
+
+    # DEVEL HOME pkgrepo: the cluster's CA, before the devel trees are read from the cluster's package repository
+    - if: inputs.devel-home == 'pkgrepo' && inputs.devel-channel != '' && inputs.cluster-ca != ''
+      shell: bash
+      env:
+        CA: ${{ inputs.cluster-ca }}
+      run: |
+        set -euo pipefail
+        printf '%s\n' "$CA" | grep -q 'BEGIN CERTIFICATE' || { echo "::error::cluster-ca is not a PEM certificate"; exit 1; }
+        if command -v update-ca-trust >/dev/null; then
+          printf '%s\n' "$CA" > /etc/pki/ca-trust/source/anchors/omx-cluster-ca.pem && update-ca-trust
+        else
+          command -v update-ca-certificates >/dev/null || { apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates; }
+          printf '%s\n' "$CA" > /usr/local/share/ca-certificates/omx-cluster-ca.crt && update-ca-certificates >/dev/null
+        fi
+        echo "the cluster's CA is trusted: the devel trees are read from the cluster's package repository"
+
     - if: inputs.devel-channel != '' && inputs.release-package == 'openmixer-release'
       shell: bash
       env:
-        BASE_URL: ${{ inputs.base-url }}
+        # DEVEL-HOME-MARK: a pkgrepo devel home reads the wave's tree from the cluster, never from Pages
+        BASE_URL: ${{ inputs.devel-home == 'pkgrepo' && inputs.devel-home-url || inputs.base-url }}
         SUITE: ${{ inputs.suite }}
         WAVE: ${{ inputs.devel-channel }}
       run: |
@@ -151,7 +192,10 @@ runs:
     - if: inputs.devel-base != '' && inputs.release-package == 'openmixer-release'
       shell: bash
       env:
-        BASE_URL: ${{ inputs.base-url }}
+        # DEVEL-HOME-MARK: a base wave is read where the wave lives, and from base-url when it was a Pages wave (one begun
+        # before the pkgrepo home: it was never written to the cluster)
+        BASE_URL: ${{ inputs.devel-home == 'pkgrepo' && inputs.devel-home-url || inputs.base-url }}
+        PAGES_URL: ${{ inputs.base-url }}
         SUITE: ${{ inputs.suite }}
         WAVE: ${{ inputs.devel-channel }}
         BASES: ${{ inputs.devel-base }}
@@ -162,6 +206,10 @@ runs:
           b=${b#devel/}
           [ "$b" != "${WAVE#devel/}" ] || { echo "::error::devel-base names $b, the wave's own channel"; exit 1; }
           LEVEL=devel/$b BASE=true "$GITHUB_ACTION_PATH/add-staging.sh"
+          if [ "$BASE_URL" != "$PAGES_URL" ] && [ ! -f "/etc/yum.repos.d/openmixer-base-$b.repo" ] && [ ! -f "/etc/apt/sources.list.d/openmixer-base-$b.sources" ]; then
+            echo "the base wave $b is not on $BASE_URL: read from $PAGES_URL (a wave begun on Pages)"
+            BASE_URL=$PAGES_URL LEVEL=devel/$b BASE=true "$GITHUB_ACTION_PATH/add-staging.sh"
+          fi
           if [ ! -f "/etc/yum.repos.d/openmixer-base-$b.repo" ] && [ ! -f "/etc/apt/sources.list.d/openmixer-base-$b.sources" ]; then
             echo "::notice::the base wave $b serves nothing for this machine (never published, or promoted away): this job reads ${WAVE#devel/}, staging and the real channel"
           elif command -v dnf >/dev/null; then
