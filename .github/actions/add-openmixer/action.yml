@@ -51,6 +51,9 @@ inputs:
   devel-base:
     description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and ranked with staging by version (priority 10, staging's; a base never outranks a higher version in staging); needs devel-channel"
     default: ''
+  unit:
+    description: "a release unit's tag build (OMX_RELEASE_UNIT, <source>=<version>,...): each member's packages held at the unit's version, never a newer staged one (unit-pin.sh); empty holds nothing"
+    default: ''
 
 runs:
   using: composite
@@ -168,3 +171,10 @@ runs:
             apt-cache policy | grep -A1 "devel/$b/deb" || true
           fi
         done
+
+    # a release unit reads its OWN members' versions (unit-pin.sh): the staging channel beside the root holds newer ones
+    - if: inputs.unit != ''
+      shell: bash
+      env:
+        UNIT: ${{ inputs.unit }}
+      run: '"$GITHUB_ACTION_PATH/unit-pin.sh" "$UNIT"'

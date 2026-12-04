@@ -513,6 +513,8 @@ jobs:
       - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
         if: inputs.channel-deps || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release') || ((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT != '')
         with:
+          # a release unit's tag holds its members at the unit's versions (add-openmixer unit-pin.sh)
+          unit: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT || '' }}
           base-url: ${{ inputs.base-url }}
           release-package: ${{ inputs.release-package }}
           # a release unit's tag or its unit dry run (OMX_RELEASE_UNIT, a true build cycle) reads the unit's staged copies
@@ -887,6 +889,8 @@ jobs:
       # the real channel alone for a release; with the staging channel for a staged run
       - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
         with:
+          # a release unit's tag holds its members at the unit's versions (add-openmixer unit-pin.sh)
+          unit: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT || '' }}
           base-url: ${{ inputs.base-url }}
           release-package: ${{ inputs.release-package }}
           # a release unit's tag or its unit dry run (OMX_RELEASE_UNIT, a true build cycle) reads the unit's staged copies
