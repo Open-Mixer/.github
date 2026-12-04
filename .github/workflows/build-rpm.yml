@@ -55,7 +55,11 @@ on:
       runner:
         type: string
         default: 'ubuntu-latest'
-        description: 'Runner label for the x86 jobs, GitHub-hosted by default (a private repo, or a job that needs a private runner, passes its own runners, e.g. arc-freemixer; the organisation variable OMX_RUNNER is not read; arm builds keep ubuntu-24.04-arm; a tag or release of a PUBLIC repository builds its x86 jobs on ubuntu-latest so a release never queues behind pull-request CI; a pull request from a fork always runs on GitHub-hosted runners)'
+        description: 'Runner label for the x86 jobs, GitHub-hosted by default (a private repo, or a job that needs a private runner, passes its own runners, e.g. arc-freemixer; the organisation variable OMX_RUNNER is not read; the arm jobs take arm-runner; a tag or release of a PUBLIC repository builds its x86 jobs on ubuntu-latest so a release never queues behind pull-request CI; a pull request from a fork always runs on GitHub-hosted runners)'
+      arm-runner:
+        type: string
+        default: 'ubuntu-24.04-arm'
+        description: "Runner label for the arm jobs, GitHub-hosted by default. A build that reads or writes the cluster's package repository (pkg.0cs.lan, which no GitHub-hosted runner reaches) passes arc-openmixer-arm64, Open-Mixer's arm64 scale set on the cluster (owner 2026-12-04). A tag or release of a PUBLIC repository and a pull request from a fork keep ubuntu-24.04-arm"
       package-name:
         required: true
         type: string
@@ -452,7 +456,7 @@ jobs:
     # a catch-up of a version served in every cell plans nothing: no build, no publish, and the first job said so
     # a merge to devel of a version published already builds nothing (needs.preflight.outputs.skip, release-preflight)
     if: inputs.stage != 'publish' && needs.preflight.outputs.count != '0' && needs.preflight.outputs.skip != 'true'
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04-arm' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-24.04-arm' || inputs.arm-runner || 'ubuntu-24.04-arm') || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 120
     container:
       image: fedora:${{ matrix.fedora }}
@@ -884,7 +888,7 @@ jobs:
     name: Install check (fc${{ matrix.fedora }}, ${{ matrix.arch }})
     needs: [preflight, publish, publish-release, release, live]
     if: ${{ !cancelled() && needs.preflight.outputs.skip != 'true' && (needs.publish.result == 'success' || needs.publish-release.result == 'success') && inputs.verify-install && ((inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel'))) }}
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04-arm' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-24.04-arm' || inputs.arm-runner || 'ubuntu-24.04-arm') || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:${{ matrix.fedora }}

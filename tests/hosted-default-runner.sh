@@ -5,7 +5,9 @@
 # label, and every job whose runs-on reads it lands on a hosted runner when the caller passes nothing, whatever the
 # organisation variable OMX_RUNNER says: no reusable's runs-on reads vars.OMX_RUNNER. The input stays: a caller that
 # passes arc-freemixer gets it on a pull request of its own repository. A job that needs a private runner is named in
-# tests/fixtures/needs-private-jobs.txt and names the ARC scale set itself.
+# tests/fixtures/needs-private-jobs.txt and names the ARC scale set itself. The arm runner input (arm-runner) is held the
+# same way: it defaults to a hosted label, and a job that reads it takes the caller's arc-openmixer-arm64 on a pull
+# request of its own repository (owner 2026-12-04: the arm64 builds that need pkg.0cs.lan run on the cluster).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 fail=0
@@ -15,6 +17,7 @@ import re, sys, yaml
 
 HOSTED = re.compile(r"^(ubuntu|macos|windows)-[a-z0-9.-]+$")
 ARC = "arc-freemixer"
+ARM_ARC = "arc-openmixer-arm64"
 
 def get(ctx, path):
     cur = ctx
@@ -51,7 +54,7 @@ name = f.split("/")[-1]
 needs = {l.split()[1] for l in open(listing) if l.strip() and not l.startswith("#") and l.split()[0] == name}
 declared = ((on.get("workflow_call") or {}).get("inputs") or {}) if isinstance(on, dict) and "workflow_call" in on else {}
 defaults = {k: v.get("default") for k, v in declared.items() if isinstance(v, dict)}
-for k in ("runner", "runs-on"):
+for k in ("runner", "runs-on", "arm-runner"):
     if k in declared:
         assert HOSTED.match(str(defaults.get(k) or "")), f"{name}: input {k} defaults to {defaults.get(k)!r}, not a hosted runner"
 jobs = d.get("jobs") or {}
@@ -76,6 +79,14 @@ for jn, job in jobs.items():
             ctx["matrix"]["arch"] = "x86_64"
             got = evaluate(ro, ctx)
             assert got == ARC, f"{name}: job {jn} ignores a caller's {k}: {ARC} on a pull request of its own repository -> {got!r}"
+    arm = re.findall(r"matrix\.arch == '(aarch64|arm64)'", ro)
+    if "arm-runner" in declared and arm:
+        assert "inputs.arm-runner" in ro, f"{name}: job {jn} chooses its arm runner without reading the caller's arm-runner: {ro}"
+        for arch in arm:
+            ctx = next(cases({**defaults, "arm-runner": ARM_ARC}))
+            ctx["matrix"]["arch"] = arch
+            got = evaluate(ro, ctx)
+            assert got == ARM_ARC, f"{name}: job {jn} ({arch}) ignores a caller's arm-runner {ARM_ARC} -> {got!r}"
 print(f"ok   {name}")
 PY
 check() { python3 -I "$t/check.py" "$1" "$2"; }
@@ -109,6 +120,16 @@ assert on["workflow_call"]["inputs"]["runner"]["default"] == "arc-freemixer"
 PY
 if check "$t/promote-staged.yml" "$list" >/dev/null 2>&1; then echo "FAIL sabotage: a runner input defaulting to ARC passes"; fail=1
 else echo "ok   sabotage: a runner input defaulting to ARC is red"; fi
+# sabotage: an arm-runner input that defaults to the cluster's arm64 set is red
+sed "0,/default: 'ubuntu-24.04-arm'/s//default: 'arc-openmixer-arm64'/" "$here/.github/workflows/build-rpm.yml" > "$t/build-rpm-armdef.yml"
+grep -q "default: 'arc-openmixer-arm64'" "$t/build-rpm-armdef.yml" || { echo "FAIL sabotage: build-rpm.yml has no hosted arm default to break"; fail=1; }
+if check "$t/build-rpm-armdef.yml" "$list" >/dev/null 2>&1; then echo "FAIL sabotage: an arm-runner defaulting to ARC passes"; fail=1
+else echo "ok   sabotage: an arm-runner defaulting to ARC is red"; fi
+# sabotage: an arm job that drops the caller's arm-runner is red
+sed "s/ || inputs.arm-runner || 'ubuntu-24.04-arm')/ || 'ubuntu-24.04-arm')/" "$here/.github/workflows/build-deb.yml" > "$t/build-deb-noarm.yml"
+cmp -s "$here/.github/workflows/build-deb.yml" "$t/build-deb-noarm.yml" && { echo "FAIL sabotage: build-deb.yml has no arm-runner to drop"; fail=1; }
+if check "$t/build-deb-noarm.yml" "$list" >/dev/null 2>&1; then echo "FAIL sabotage: an arm job ignoring arm-runner passes"; fail=1
+else echo "ok   sabotage: an arm job ignoring arm-runner is red"; fi
 # sabotage: a caller's runner dropped (the job pinned to hosted) is red, the input must still choose
 sed "s/|| inputs.runner || 'ubuntu-latest' }}/|| 'ubuntu-latest' }}/" "$here/.github/workflows/build-deb.yml" > "$t/build-deb.yml"
 if check "$t/build-deb.yml" "$list" >/dev/null 2>&1; then echo "FAIL sabotage: a job ignoring the caller's runner passes"; fail=1
