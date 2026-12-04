@@ -35,6 +35,10 @@
 # exempts a public repository. No token, an unknown visibility, topics that are not a list, an answer that is not that
 # JSON, or a lookup that fails: REFUSED, exit 2, never a silent skip. The target is --repo OWNER/REPO (any position),
 # else GITHUB_REPOSITORY, else, for the tree, range and --applies modes, the GitHub origin of the repository read.
+# Outside CI, with no GITHUB_API_URL given, a HOST CACHE entry answers the lookup instead (no token, no REST call):
+# <PRIVATE_REFS_META, default ~/.cache/omx/repo-meta>/repos/OWNER/REPO in the lookup's own JSON shape, younger than
+# PRIVATE_REFS_META_MAX_AGE (604800 s), written by its one writer (the devel hosts' githooks repo-meta.sh, through
+# GraphQL). With the shared REST quota at 0 the live lookup refused every commit and push (2026-12-04).
 # --msg-file has no repository of its own to read, so without --repo or GITHUB_REPOSITORY it is refused.
 #
 # Nothing is exempt, this script included: it builds every shape it looks for and plants from parts, so that no line
@@ -230,6 +234,16 @@ applies() { # <dir to read the origin of, or ''>: returns when the check runs; p
   fi
   [ -n "$repo" ] || refuse "no target repository: pass --repo OWNER/REPO (in CI, GITHUB_REPOSITORY)${dir:+, or read a repository whose origin is on GitHub}; only a private repository with the topic stays-private is skipped, and which this is cannot be read"
   [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "the target '$repo' is not owner/repo"
+  # THE HOST CACHE (2026-12-04: with the shared REST quota at 0 this lookup refused every commit and push of every
+  # session): outside CI, with no GITHUB_API_URL of the caller's, a host entry <PRIVATE_REFS_META, default
+  # ~/.cache/omx/repo-meta>/repos/OWNER/REPO, written by its one writer (the devel hosts' githooks/repo-meta.sh, through
+  # GraphQL) in this lookup's JSON shape and younger than PRIVATE_REFS_META_MAX_AGE (604800 s), answers it as a
+  # file: root, with no token and no REST call. No entry, a stale one, or CI: the live lookup below, as before
+  meta=${PRIVATE_REFS_META:-${HOME:-/nonexistent}/.cache/omx/repo-meta}
+  if [ -z "${GITHUB_API_URL:-}" ] && [ -z "${GITHUB_ACTIONS:-}" ] && [ -f "$meta/repos/$repo" ] \
+     && [ $(( $(date +%s) - $(stat -c %Y "$meta/repos/$repo" 2>/dev/null || echo 0) )) -lt "${PRIVATE_REFS_META_MAX_AGE:-604800}" ]; then  # HOST-CACHE-MARK
+    GITHUB_API_URL=file://$meta GH_TOKEN=${GH_TOKEN:-${GITHUB_TOKEN:-host-cache}}; export GITHUB_API_URL GH_TOKEN
+  fi
   tok=${GH_TOKEN:-${GITHUB_TOKEN:-}}
   [ -n "$tok" ] || refuse "no token: set GH_TOKEN (or GITHUB_TOKEN; in CI the run's github.token) so the visibility and topics of $repo can be read"
   command -v python3 >/dev/null || refuse "python3 is not on PATH, so the visibility and topics of $repo cannot be read"
@@ -264,6 +278,13 @@ if [ "${1:-}" = --self-test ]; then
   sab() { # <name> <file> <line>
     mk; printf '%s\n' "$3" >> "$scratch/t/$2"; git -C "$scratch/t" add -A
     if check "$scratch/t" >/dev/null 2>&1; then echo "SABOTAGE $1: STAYED GREEN"; fail=1; else echo "SABOTAGE $1: red"; fi; }
+  # the host cache answers the lookup with no token, no GITHUB_API_URL and no network; stale, it is not read (the live
+  # lookup then refuses here: no token)
+  mkdir -p "$scratch/meta/repos/Open-Mixer"; printf '{"visibility":"private","topics":["stays-private"]}\n' > "$scratch/meta/repos/Open-Mixer/cached"
+  hc() { env -u GITHUB_ACTIONS -u GITHUB_REPOSITORY -u GITHUB_API_URL -u GH_TOKEN -u GITHUB_TOKEN PRIVATE_REFS_META="$scratch/meta" bash "$0" --applies --repo Open-Mixer/cached 2>&1; }
+  hco=$(hc || true); if grep -qx 'applies: no' <<<"$hco"; then echo "host cache: answers the lookup"; else echo "HOST CACHE: NOT READ: $hco"; fail=1; fi
+  touch -d '30 days ago' "$scratch/meta/repos/Open-Mixer/cached"
+  hco=$(hc || true); if grep -q 'REFUSED: no token' <<<"$hco"; then echo "host cache: a stale entry is not read"; else echo "HOST CACHE: A STALE ENTRY WAS READ: $hco"; fail=1; fi
   mk; git -C "$scratch/t" add -A
   check "$scratch/t" >/dev/null || { echo "self-test: the clean tree is not green" >&2; exit 1; }
   sab repo-in-header src/x.h                         '/* as Open-Mixer/''openmixer draws it */'
