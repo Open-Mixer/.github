@@ -1,0 +1,150 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: Drop named versions from the production channel
+
+# Owner ruling 2026-12-02: a version of an older scheme (pre-rename, a date version such as 2026110902) that outranks a
+# package's current 0.M.m line is removed from the channels, production included; never an Epoch. This takes exactly the
+# named package versions out of the real trees rpm/ and deb/ of the channel and keeps everything else: the purge-staging
+# action's drop with tree: production (drop-staging.sh DROP_TREE=production), the same exact name@version matching, the
+# same refusals, only the metadata of the directories (rpm) and Debian releases (deb) a file left made again and signed
+# with the release key, every other file and signature byte for byte (tests/production-drop.sh). An entry whose version
+# is of a current line (major 0, or not a number) is refused by name unless the list says  drop-current-line: true .
+#
+# Publish only by tagging (docs/release-operations.md): a tag drop-production-<n> on this repository is the removal, and
+# its annotated message is the list (tools/production-drop-list.sh); the drop job, under the exact tag condition, is the
+# only one that pushes. A workflow_dispatch is the dry run: the plan job checks the list against rpm/ and deb/ and makes
+# the drop on an unsigned pulled copy, listing every path, and nothing is pushed. e.g. the known case:
+#
+#   gh workflow run drop-production.yml -R Open-Mixer/.github \
+#     -f drop=plugin-qualification-records@2026110902,plugin-qualification-records@2026111001          # the plan
+#   git tag -s drop-production-1 -m 'drop the date-scheme qualification records' \
+#     -m 'plugin-qualification-records@2026110902 plugin-qualification-records@2026111001' origin/main
+#   git push origin drop-production-1                                                                     # the removal
+#
+# Secrets (organisation secrets, as the publish uses them): OPENMIXER_PACKAGES_SIGNING_KEY, PAGES_TOKEN, SITE_GPG_KEY.
+
+on:
+  push:
+    tags: ['drop-production-*']
+  workflow_dispatch:
+    inputs:
+      drop:
+        type: string
+        required: true
+        description: 'name@version,... : the package versions (upstream version) to take out of rpm/ and deb/; a dispatch is the dry run, the tag removes'
+      drop-current-line:
+        type: boolean
+        default: false
+        description: 'Let the drop take a version of the current line (major 0); otherwise only a major of 1 or more, such as a date version'
+
+permissions:
+  contents: read
+
+env:
+  CHANNEL: Open-Mixer/open-mixer.github.io
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  list:
+    name: The drop list (the tag's message, or the dispatch's input)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      drop: ${{ steps.list.outputs.drop }}
+      drop-current-line: ${{ steps.list.outputs.drop-current-line }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          DROP: ${{ inputs.drop }}
+          CURRENT: ${{ inputs.drop-current-line }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ]; then
+            # the annotated tag object itself, never a lightweight ref
+            git fetch -q --no-tags origin "+refs/tags/$REF_NAME:refs/tags/$REF_NAME"
+            tools/production-drop-list.sh . "$REF_NAME" | tee -a "$GITHUB_OUTPUT"
+          else
+            { echo "drop=$DROP"; echo "drop-current-line=$CURRENT"; } | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  plan:
+    name: Plan the drop from ${{ matrix.kind }} (unsigned pulled copy, pushes nothing)
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { kind: rpm, image: 'fedora:45' }
+          - { kind: deb, image: 'debian:trixie' }
+    steps:
+      - run: if command -v dnf >/dev/null; then dnf install -y git; else apt-get update -qq && apt-get install -y --no-install-recommends git ca-certificates; fi
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/purge-staging
+        with:
+          kind: ${{ matrix.kind }}
+          sign: 'false'
+          channel: ${{ env.CHANNEL }}
+          reason: ${{ github.ref_name }}
+          tree: production
+          drop: ${{ needs.list.outputs.drop }}
+          drop-current-line: ${{ needs.list.outputs.drop-current-line }}
+          # both production trees are whole here: each kind checks the whole list against rpm/ and deb/
+          drop-check: 'true'
+
+  drop:
+    name: Drop from ${{ matrix.kind }}
+    needs: [list, plan]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+    # the publishes of this organisation to the channel run in this group; the drop waits for them
+    concurrency:
+      group: publish-Open-Mixer/open-mixer.github.io-live
+      cancel-in-progress: false
+    strategy:
+      max-parallel: 1
+      fail-fast: true
+      matrix:
+        include:
+          - { kind: rpm, image: 'fedora:45' }
+          - { kind: deb, image: 'debian:trixie' }
+    steps:
+      - run: if command -v dnf >/dev/null; then dnf install -y git; else apt-get update -qq && apt-get install -y --no-install-recommends git ca-certificates; fi
+      - uses: actions/checkout@v4
+      # the action signs and pushes nothing of production: it leaves the signed checkout in build/channel
+      - uses: ./.github/actions/purge-staging
+        with:
+          kind: ${{ matrix.kind }}
+          sign: 'true'
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+          channel: ${{ env.CHANNEL }}
+          reason: ${{ github.ref_name }}
+          tree: production
+          drop: ${{ needs.list.outputs.drop }}
+          drop-current-line: ${{ needs.list.outputs.drop-current-line }}
+          # checked by the plan; the other kind's drop job may already have pushed its tree
+          drop-check: 'false'
+      - uses: ./.github/actions/channel-push
+        with:
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+          channel: ${{ env.CHANNEL }}
+          tag: ${{ github.ref_name }}
+          what: ${{ matrix.kind }}
+          # a lost race repeats the drop on the new tip (DROP_TREE, STAGING_DROP and DROP_CURRENT_LINE are in the job's
+          # environment, set by the action)
+          rebuild: '"$PURGE_STAGING_ACTION/drop-staging.sh" "${{ matrix.kind }}" build/channel "$STAGING_DROP" "$OPENMIXER_GPG_KEY_ID"'
