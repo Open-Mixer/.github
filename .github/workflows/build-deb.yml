@@ -432,6 +432,17 @@ jobs:
           caller-workflow: ${{ github.workflow_ref }}
 
       # a staged run publishes too (to the staging channel): its secrets and target are checked, never a tag
+      # the GitHub release's notes are the tag's top changelog entry, a short human summary (#394): an entry with no
+      # bullet or over the bound is refused here, before a package is built or published, not after the channel moved
+      - name: The release summary the tag's changelog holds
+        if: inputs.publish && inputs.create-github-release && startsWith(github.ref, 'refs/tags/') && inputs.source-repository == '' && !inputs.bootstrap-only
+        uses: Open-Mixer/.github/.github/actions/changelog@openmixer-v1
+        with:
+          mode: notes
+          source: deb
+          tag: ${{ github.ref_name }}
+          notes-file: ${{ runner.temp }}/release-notes-preflight.md
+
       - id: preflight
         uses: Open-Mixer/.github/.github/actions/release-preflight@openmixer-v1
         with:
@@ -811,7 +822,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      # the release notes are the commit subjects since the previous tag, not GitHub's list of merged pull requests
+      # the release notes are the short summary the tagged tree's top changelog entry holds (#394), never a change list
       - uses: actions/checkout@v4
         if: ${{ inputs.publish && inputs.create-github-release }}
         with:
@@ -822,6 +833,7 @@ jobs:
         if: ${{ inputs.publish && inputs.create-github-release }}
         with:
           mode: notes
+          source: deb
           tag: ${{ github.ref_name }}
           notes-file: ${{ runner.temp }}/release-notes.md
 
