@@ -104,6 +104,10 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - if: inputs.channel
         uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
+        with:
+          # a dispatch off main in a wave reads that wave's devel channel and its base above staging; a tag reads the release line
+          devel-channel: ${{ (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && vars.OMX_DEVEL_CHANNEL || '' }}
+          devel-base: ${{ (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') && vars.OMX_DEVEL_BASE || '' }}
       - if: inputs.channel-packages != ''
         name: What the target takes from the channel
         shell: bash
