@@ -90,6 +90,8 @@ for kind, (path, rel_in, key) in WF.items():
     # while OMX_DEVEL_MATRIX is rpm-x86_64 it builds the quick set (owner ruling 2026-11-26), and build-deb.yml's
     # preflight does not run at all (below)
     devel = "(github.event_name=='push'&&github.ref=='refs/heads/devel')"
+    # build-deb.yml's packages come from its names step, debian/control's binaries or binary-names (#421)
+    names_in = "${{steps.names.outputs.all}}" if kind == "deb" else "${{inputs.binary-names||inputs.package-name}}"
     dm = "(vars.OMX_DEVEL_MATRIX=='rpm-x86_64'&&'quick'||'full')" if kind == "rpm" else "'full'"
     assert w == {"kind": kind, "matrix": "${{%s&&%s||inputs.matrix}}" % (devel, dm), "wave": "${{vars.OMX_RELEASE_MATRIX}}",
                  "staged": "${{(inputs.staged||%s)}}" % devel,
@@ -97,7 +99,7 @@ for kind, (path, rel_in, key) in WF.items():
                  # a merge to devel builds every cell of full.txt (tests/devel-every-cell.sh)
                  "every-cell": "${{github.event_name=='push'&&github.ref=='refs/heads/devel'}}",
                  # a catch-up (tests/catch-up-plan.sh): the packages, and the channel whose cells.tsv it subtracts
-                 "catch-up": "${{inputs.catch-up}}", "names": "${{inputs.binary-names||inputs.package-name}}",
+                 "catch-up": "${{inputs.catch-up}}", "names": names_in,
                  "channel": "${{inputs.target-repo}}", "token": "${{secrets.PAGES_TOKEN}}"}, f"{path}: release-matrix is given {w}"
     for o in ("set", "cells", "first-arch"):
         assert pre["outputs"][o].replace(" ", "") == "${{steps.matrix.outputs.%s}}" % o, f"{path}: the first job does not hand on {o}"
@@ -130,7 +132,10 @@ def run(kind, inputs, event, ref_type, var, branch="main", dvar=None):
     if "if" in d["jobs"]["preflight"] and not ev(d["jobs"]["preflight"]["if"], full, event, ref_type, var, branch=branch, dvar=dvar):
         return O(set=None, jobs=[], first=None, releases=None), ""
     ms = [s for s in d["jobs"]["preflight"]["steps"] if "/actions/release-matrix@" in s.get("uses", "")][0]
-    w = {k: text(ev(v, full, event, ref_type, var, branch=branch, dvar=dvar)) for k, v in ms["with"].items()}
+    # build-deb.yml's names step runs before the matrix (debian/control's binaries, #421): what it outputs is not what
+    # these runs measure, so it is the source package's name
+    named = O(names=O(outputs=O({"all": full.get("package-name") or "", "by-arch": "{}"})))
+    w = {k: text(ev(v, full, event, ref_type, var, steps=named, branch=branch, dvar=dvar)) for k, v in ms["with"].items()}
     env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": f"{tmp}/out"}
     for name, expr in action["runs"]["steps"][0]["env"].items():
         expr = re.sub(r"\binputs\.([a-z0-9-]+)", lambda m: f'inputs["{m.group(1)}"]', expr)
@@ -143,7 +148,7 @@ def run(kind, inputs, event, ref_type, var, branch="main", dvar=None):
     # the devel step reads a merge to devel's version and the preflight says whether it is published (skip, .github#289);
     # none of these runs is one
     # and the level step names no wave's devel channel (tests/devel-channel-publish.sh renders one)
-    steps = O(matrix=O(outputs=out), devel=O(outputs=O(version="")), preflight=O(outputs=O(skip="")), level=O(outputs=O(devel="", base="")))
+    steps = O(matrix=O(outputs=out), devel=O(outputs=O(version="")), preflight=O(outputs=O(skip="")), level=O(outputs=O(devel="", base="")), names=named.names)
     pre = d["jobs"]["preflight"]
     needs = O(preflight=O(outputs=O({k: ev(v, full, event, ref_type, var, steps=steps, branch=branch, dvar=dvar) for k, v in pre["outputs"].items()})))
     names = {}
