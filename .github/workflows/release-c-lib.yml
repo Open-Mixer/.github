@@ -52,6 +52,10 @@ on:
       runner:
         type: string
         default: ubuntu-latest
+      arm-runner:
+        description: the arm jobs' runner (build-rpm.yml, build-deb.yml); arc-openmixer-arm64 for a build that needs pkg.0cs.lan
+        type: string
+        default: ubuntu-24.04-arm
       matrix:
         description: "'quick' or 'full'; empty lets build-rpm.yml and build-deb.yml choose (full on a tag unless a wave is open, quick on a manual run)"
         type: string
@@ -86,6 +90,7 @@ jobs:
       needs-mod-host: ${{ inputs.needs-mod-host }}
       channel-deps: ${{ inputs.channel-deps }}
       runner: ${{ inputs.runner }}
+      arm-runner: ${{ inputs.arm-runner }}
       arch-matrix: ${{ inputs.arm && '["x86_64", "aarch64"]' || '["x86_64"]' }}
       matrix: ${{ inputs.matrix }}
     secrets: inherit
@@ -101,6 +106,7 @@ jobs:
       requires: ${{ inputs.deb-requires }}
       channel-deps: ${{ inputs.channel-deps }}
       runner: ${{ inputs.runner }}
+      arm-runner: ${{ inputs.arm-runner }}
       arch-matrix: ${{ inputs.arm && '["amd64", "arm64"]' || '["amd64"]' }}
       matrix: ${{ inputs.matrix }}
     secrets: inherit
@@ -127,6 +133,7 @@ jobs:
       needs-mod-host: ${{ inputs.needs-mod-host }}
       channel-deps: ${{ inputs.channel-deps }}
       runner: ${{ inputs.runner }}
+      arm-runner: ${{ inputs.arm-runner }}
       arch-matrix: ${{ inputs.arm && '["x86_64", "aarch64"]' || '["x86_64"]' }}
       matrix: ${{ inputs.matrix }}
     secrets: inherit
@@ -145,6 +152,7 @@ jobs:
       requires: ${{ inputs.deb-requires }}
       channel-deps: ${{ inputs.channel-deps }}
       runner: ${{ inputs.runner }}
+      arm-runner: ${{ inputs.arm-runner }}
       arch-matrix: ${{ inputs.arm && '["amd64", "arm64"]' || '["amd64"]' }}
       matrix: ${{ inputs.matrix }}
     secrets: inherit
