@@ -15,7 +15,8 @@
 # A commit with an offending field is dropped from the count when ../upstream-exempt/upstream-exempt.sh says U is on the exact list,
 # not rewritten, fetched, and the commit an ancestor of it; every other commit, our merge commits included, keeps every field.
 # --head-ref H (the pull request's head branch; default none: every commit of the range is judged): a commit of the range
-# already reachable from a PUBLIC ref of this repository (refs/remotes/origin/* other than origin/H, and refs/tags/*,
+# already reachable from a PUBLIC ref of this repository (refs/remotes/origin/* other than origin/H and a wave's train
+# branches origin/wave/*/train/*, and refs/tags/*,
 # as a fetch-depth 0 checkout leaves them) is published history folded in by a merge: it was judged when it was pushed,
 # so it is named as published and not judged again (#269, omx-clap-core#213). Every commit reachable only from the head
 # is judged in full. A range tip that is itself reachable from those refs is exit 2: the head is misnamed or pushed
@@ -30,10 +31,14 @@ ex=$(dirname "${BASH_SOURCE[0]}")/../upstream-exempt/upstream-exempt.sh
 UPSTREAM_URL=
 HEAD_REF=
 ex_state=; ex_reason=
-# the public refs of this repository, minus the pull request's own head branch (one per line); nothing without --head-ref
+# the public refs of this repository, minus the pull request's own head branch and the devel waves' train branches
+# (wave/<wave>/train/<repo>/<n>: a candidate merge of the wave's pull request heads, pushed while their checks may still
+# run, never published history; counting one turned the head it carries into "pushed under a second name", n29 omx-dsp#222)
+# (one per line); nothing without --head-ref
 published_refs() {
   [ -n "$HEAD_REF" ] || return 0
-  git for-each-ref --format='%(refname)' refs/remotes/origin refs/tags | grep -vxF "refs/remotes/origin/$HEAD_REF" || true
+  git for-each-ref --format='%(refname)' refs/remotes/origin refs/tags | grep -vxF "refs/remotes/origin/$HEAD_REF" \
+    | grep -v '^refs/remotes/origin/wave/[^/]*/train/' || true
 }
 # exempt <sha>: the upstream exemption (upstream-exempt.sh, the one source) for a commit that has offending fields; lazy, so a clean
 # range fetches nothing, and with no --upstream-url there is no exemption at all

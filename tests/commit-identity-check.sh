@@ -203,6 +203,16 @@ rc=0; runp >"$tmp/out" || rc=$?
 # a misnamed head ref would publish the head itself: exit 2, never a pass
 rc=0; HR=nosuch runp >"$tmp/out" 2>&1 || rc=$?
 [ "$rc" = 2 ] && grep -q 'the head ref is misnamed' "$tmp/out" || fail "a misnamed head ref gave $rc: $(cat "$tmp/out")"
+# a devel wave's train branch carrying the head is a candidate, not a publication: the head is still judged, never exit 2
+git update-ref refs/remotes/origin/wave/w1/train/r/2 HEAD
+rc=0; runp >"$tmp/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] && grep -q "^$nb: \[author-email\] $C" "$tmp/out" || fail "a train ref holding the head changed the verdict (rc $rc): $(cat "$tmp/out")"
+# SABOTAGE (train): the train exclusion removed: the head reads as pushed under a second name, exit 2
+sed "s#grep -v '^refs/remotes/origin/wave/\\[^/\\]\\*/train/'#cat#" "$chk" > "$tmp/sabt.sh"; chmod +x "$tmp/sabt.sh"
+! grep -q 'origin/wave/\[' "$tmp/sabt.sh" || fail "sabotage setup: the train exclusion was not removed"
+rc=0; CHK=$tmp/sabt.sh runp >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "sabotage train: with the train ref counted as public the head should read misnamed (exit 2), got $rc"
+git update-ref -d refs/remotes/origin/wave/w1/train/r/2
 # SABOTAGE: (1) the head branch not excluded from the public refs: the new bad commit is no longer refused (rc 1 arm red);
 # (2) that and the misnamed-head guard removed: the new bad commit passes outright
 sed 's/| grep -vxF "refs\/remotes\/origin\/\$HEAD_REF"//' "$chk" > "$tmp/sab1.sh"; chmod +x "$tmp/sab1.sh"
@@ -215,5 +225,5 @@ rc=0; CHK=$tmp/sab2.sh runp >/dev/null 2>&1 || rc=$?
 rc=0; HR=nosuch CHK=$tmp/sab2.sh runp >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] || fail "sabotage 2: with the guard removed a misnamed head should (wrongly) pass, got $rc"
 CHK=; HR=
-echo "published history: folded old and tagged commits pass, named; a new bad commit on top is refused; a misnamed head is exit 2; each guard removed turns its arm red"
+echo "published history: folded old and tagged commits pass, named; a new bad commit on top is refused; a misnamed head is exit 2; a train ref holding the head changes nothing; each guard removed turns its arm red"
 echo PASS
