@@ -68,6 +68,7 @@ jobs:
       - run: tests/langpacks-fill-runner.sh
       - run: tests/release-checks.sh
       - run: tests/publish-only-by-tag.sh
+      - run: tests/release-notes-summary.sh
       - run: tests/cancel-scope.sh
       - run: tests/wave-deps.sh
       - run: tests/wave-deps-released.sh
@@ -506,7 +507,7 @@ jobs:
       - run: tests/langpacks-fill.sh
 
   changelog:
-    name: changelog generator from git
+    name: changelog generator from git, and the release summary
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
