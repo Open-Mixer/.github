@@ -64,6 +64,7 @@ jobs:
       - run: tests/quick-unbuilt-pass.sh
       - run: tests/reusable-workflows.sh
       - run: tests/runner-selection.sh
+      - run: tests/node-lts-freshness.sh
       - run: tests/hosted-default-runner.sh
       - run: tests/langpacks-fill-runner.sh
       - run: tests/release-checks.sh
