@@ -65,7 +65,7 @@ on:
       binary-names:
         type: string
         default: ''
-        description: 'Binary DEBs the build must produce, space separated names or globs (e.g. libomxdsp-dev). Empty means package-name.'
+        description: 'Binary DEBs the build must produce, space separated names or globs (e.g. libomxdsp-dev). Empty means what debian/control declares (every Package: stanza whose Architecture covers the cell).'
       publish:
         type: boolean
         default: false
@@ -268,11 +268,38 @@ jobs:
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
       # green with a notice (release-preflight); the pull request into devel is where the missing bump is red
       skip: ${{ steps.preflight.outputs.skip }}
+      # the binaries debian/control declares, JSON architecture -> space-separated names (.github#421); empty for bootstrap-only
+      binaries: ${{ steps.control.outputs.by-arch }}
       # devel/<wave> when this run reads and publishes a wave's devel channel, empty otherwise (the level step)
       devel-channel: ${{ steps.level.outputs.devel }}
       # the base waves read below devel-channel and above staging, space-separated devel/<wave>, empty otherwise (the level step)
       devel-base: ${{ steps.level.outputs.base }}
     steps:
+      # git history is the changelog: nothing here reads a CHANGELOG.md
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.bootstrap-only }}
+        with:
+          repository: ${{ inputs.source-repository || github.repository }}
+          ref: ${{ inputs.source-ref && format('refs/tags/{0}', inputs.source-ref) || '' }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: ${{ inputs.source-repository == '' }}
+
+      - name: Check the checkout is the verified commit
+        if: inputs.source-sha != '' && !inputs.bootstrap-only
+        env:
+          WANT: ${{ inputs.source-sha }}
+        run: |
+          got=$(git -c safe.directory="$PWD" rev-parse HEAD)
+          [ "$got" = "$WANT" ] || { echo "::error::the checkout is $got but the verified tag resolved to $WANT"; exit 1; }
+
+      # the binary packages are what the checked-out debian/control declares, per architecture (.github#421); an explicit
+      # binary-names keeps its meaning. Read once, here: the cells, the checks and the preflight read this value
+      - name: The binary packages debian/control declares
+        id: control
+        if: ${{ !inputs.bootstrap-only }}
+        uses: Open-Mixer/.github/.github/actions/control-binaries@openmixer-v1
+
       # the cells this run builds and checks: the quick set or the full matrix (docs/release-operations.md)
       - id: matrix
         uses: Open-Mixer/.github/.github/actions/release-matrix@openmixer-v1
@@ -289,7 +316,7 @@ jobs:
           every-cell: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
           # a catch-up builds only the cells the version of the tag lacks in the channel
           catch-up: ${{ inputs.catch-up }}
-          names: ${{ inputs.binary-names || inputs.package-name }}
+          names: ${{ inputs.binary-names || steps.control.outputs.names || inputs.package-name }}
           channel: ${{ inputs.target-repo }}
           token: ${{ secrets.PAGES_TOKEN }}
 
@@ -387,24 +414,6 @@ jobs:
         run: |
           case $STAGE in all|build|publish) ;; *) echo "::error::stage is all, build or publish, not '$STAGE'"; exit 1 ;; esac
 
-      # git history is the changelog: nothing here reads a CHANGELOG.md
-      - uses: actions/checkout@v4
-        if: ${{ !inputs.bootstrap-only }}
-        with:
-          repository: ${{ inputs.source-repository || github.repository }}
-          ref: ${{ inputs.source-ref && format('refs/tags/{0}', inputs.source-ref) || '' }}
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: ${{ inputs.source-repository == '' }}
-
-      - name: Check the checkout is the verified commit
-        if: inputs.source-sha != '' && !inputs.bootstrap-only
-        env:
-          WANT: ${{ inputs.source-sha }}
-        run: |
-          got=$(git -c safe.directory="$PWD" rev-parse HEAD)
-          [ "$got" = "$WANT" ] || { echo "::error::the checkout is $got but the verified tag resolved to $WANT"; exit 1; }
-
       # a merge to devel publishes the real package, built once: the version it carries must be published nowhere yet,
       # neither in the channel root nor in staging; a staged dispatch snapshots it, and a version published as a real build
       # is no longer snapshotted (.github#289)
@@ -427,7 +436,7 @@ jobs:
           name: ${{ inputs.package-name }}
           # with no build record, the pull request's own change is judged: merge-base(base, head)..head
           base: ${{ github.event.pull_request.base.sha }}
-          packages: ${{ inputs.binary-names || inputs.package-name }}
+          packages: ${{ inputs.binary-names || steps.control.outputs.names || inputs.package-name }}
           releases: ${{ steps.matrix.outputs.releases }}
           exempt: ${{ inputs.bump-exempt }}
           target: ${{ inputs.target-repo }}
@@ -443,7 +452,7 @@ jobs:
           require-tag: ${{ !(inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           tag: ${{ inputs.source-ref }}
           target: ${{ inputs.target-repo }}
-          packages: ${{ inputs.binary-names || inputs.package-name }}
+          packages: ${{ inputs.binary-names || steps.control.outputs.names || inputs.package-name }}
           republish: ${{ inputs.republish }}
           catch-up: ${{ inputs.catch-up }}
           kind: deb
@@ -586,11 +595,11 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          BINARIES: ${{ inputs.binary-names || fromJSON(needs.preflight.outputs.binaries || '{}')[matrix.arch] }}
         run: |
           find debs -name '*.deb' | sort | tee built.txt
           test -s built.txt || { echo "::error::no DEB was produced"; exit 1; }
-          # the binaries are named after the source package unless binary-names says otherwise
+          # the binaries are debian/control's for this architecture unless binary-names says otherwise, else the source package
           for bin in ${BINARIES:-$NAME}; do
             bins=$(find debs \( -name "${bin}_*_$ARCH.deb" -o -name "${bin}_*_all.deb" \) | wc -l)
             [ "$bins" -gt 0 ] || { echo "::error::no $bin DEB for $ARCH"; exit 1; }
@@ -911,7 +920,7 @@ jobs:
         env:
           TAG: ${{ inputs.source-ref || github.ref_name }}
           NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          BINARIES: ${{ inputs.binary-names || fromJSON(needs.preflight.outputs.binaries || '{}')[matrix.arch] }}
           URL: ${{ inputs.base-url }}/deb
           SUITE: ${{ matrix.suite }}
         run: |
@@ -936,7 +945,7 @@ jobs:
         if: (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel'))
         env:
           NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          BINARIES: ${{ inputs.binary-names || fromJSON(needs.preflight.outputs.binaries || '{}')[matrix.arch] }}
           URL: ${{ inputs.base-url }}/${{ needs.preflight.outputs.devel-channel || 'staging' }}/deb
           SUITE: ${{ matrix.suite }}
           DEVEL_VERSION: ${{ needs.preflight.outputs.devel-version }}

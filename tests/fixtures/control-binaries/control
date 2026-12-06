@@ -1,0 +1,30 @@
+Source: omx-demo
+Section: sound
+Build-Depends: debhelper-compat (= 13),
+ python3
+
+Package: omx-demo
+Architecture: any
+Depends: ${shlibs:Depends}
+Description: the demo
+ long text
+
+Package: omx-demo-dev
+Architecture: linux-any
+Description: headers
+
+Package: omx-demo-data
+Architecture: all
+Description: data
+
+Package: omx-demo-arm
+Architecture: arm64
+Description: arm only
+
+Package: omx-demo-x86
+Architecture: any-amd64
+Description: x86 only
+
+Package: omx-demo-noarm
+Architecture: any !arm64
+Description: everything but arm

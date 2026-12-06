@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: control-binaries
+description: The binary packages the checked-out debian/control declares, per architecture, never a hand-typed list
+
+inputs:
+  dir:
+    description: the tree to read
+    default: '.'
+  arches:
+    description: space-separated architectures to resolve
+    default: 'amd64 arm64'
+
+outputs:
+  names:
+    description: the binaries of any architecture, space separated, empty without a debian/control
+    value: ${{ steps.read.outputs.names }}
+  by-arch:
+    description: JSON object, architecture to the space-separated binaries it builds
+    value: ${{ steps.read.outputs.by-arch }}
+
+runs:
+  using: composite
+  steps:
+    - id: read
+      shell: bash
+      env:
+        DIR: ${{ inputs.dir }}
+        ARCHES: ${{ inputs.arches }}
+      run: |
+        set -euo pipefail
+        [ -f "$DIR/debian/control" ] || { echo "::error::no debian/control in $DIR"; exit 1; }
+        # shellcheck disable=SC2086
+        python3 -I "${GITHUB_ACTION_PATH}/control-binaries.py" "$DIR/debian/control" $ARCHES | tee -a "$GITHUB_OUTPUT"
