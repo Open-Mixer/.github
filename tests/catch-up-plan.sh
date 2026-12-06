@@ -132,7 +132,9 @@ for kind in ("rpm", "deb"):
     assert pre["outputs"].get("count") == "${{ steps.matrix.outputs.count }}", f"build-{kind}.yml's preflight does not output the planned count"
     m = [s for s in pre["steps"] if s.get("id") == "matrix"][0]["with"]
     assert m.get("catch-up") == "${{ inputs.catch-up }}", f"build-{kind}.yml does not hand catch-up to release-matrix"
-    assert m.get("names") == "${{ inputs.binary-names || inputs.package-name }}", f"build-{kind}.yml does not name the packages to release-matrix"
+    # build-deb.yml's packages are the preflight's names step, debian/control's binaries or binary-names (#421)
+    want = "${{ steps.names.outputs.all }}" if kind == "deb" else "${{ inputs.binary-names || inputs.package-name }}"
+    assert m.get("names") == want, f"build-{kind}.yml does not name the packages to release-matrix"
     assert m.get("channel") == "${{ inputs.target-repo }}" and m.get("token") == "${{ secrets.PAGES_TOKEN }}", \
         f"build-{kind}.yml does not give release-matrix the channel to read cells.tsv from"
     pf = [s for s in pre["steps"] if "release-preflight" in s.get("uses", "")][0]["with"]
