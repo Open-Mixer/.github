@@ -20,6 +20,12 @@
 # The environment: SKELETON (Fedora or Debian releases whose staging index must exist), SKELETON_ARCHES (deb),
 # CHANGELOGS_URL (deb: where staging's changelogs/ is served), as publish-rpms and publish-debs set them for staging.
 #
+# PROMOTE_TO (a level, default staging): where the wave is promoted. `staging` as above, or the ONE devel channel
+# (`channel-level.sh devel`, devel/rolling: owner ruling 2026-12-07, one rolling devel channel), which is how the
+# per-wave channels are folded into it, the same bytes, its metadata made again and signed by the same tree script.
+# Any other level is refused by name, and so is the wave's own tree. Every refusal, comparison and report below names
+# the target tree where it says staging.
+#
 # PROMOTE_PACKAGES (names, space separated): ONE LINE of a wave, promoted once that line is proven (devel-chain.sh's
 # continuous promotion), not the whole wave: only the packages whose name, or whose source package's name, is listed
 # (rpm %{NAME} / its SOURCERPM's name; deb Package / Source), their cells.tsv rows and the build records
@@ -57,7 +63,12 @@ case $kind in rpm | deb) ;; *) die "rpm or deb, not '$kind'" ;; esac
 [ -d "$channel" ] || die "no channel at $channel"
 rel=$("$here/../publish-rpms/channel-level.sh" tree "$kind" "devel/$wave") || exit 1
 src=$channel/$rel
-dst=$channel/staging/$kind
+to=${PROMOTE_TO:-staging}
+one=$("$here/../publish-rpms/channel-level.sh" devel) || exit 1
+case $to in staging | "$one") ;; *) die "PROMOTE_TO is staging or the one devel channel $one, not '$to'" ;; esac
+[ "devel/$wave" != "$to" ] || die "PROMOTE_TO $to is the wave's own tree: nothing to promote"
+dst_rel=$("$here/../publish-rpms/channel-level.sh" tree "$kind" "$to") || exit 1
+dst=$channel/$dst_rel
 other=rpm; [ "$kind" = deb ] || other=deb
 osrc=$channel/$("$here/../publish-rpms/channel-level.sh" tree "$other" "devel/$wave")
 # other_holds <name> [<version>]: the wave's tree of the other kind holds <name> (at <version>, if given), read without
@@ -151,7 +162,7 @@ if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
         for k in "${ks[@]}"; do case $keep in *" ${k% *}=${k#* } "*) kept=${k% *}=${k#* } ;; esac; done
         if [ -n "$kept" ]; then
             hit[$kept]=1
-            [ -e "$dst/$f" ] || die "keep-staging $kept: staging/$kind/$f is not there, so staging has no build of it to keep: nothing was promoted"
+            [ -e "$dst/$f" ] || die "keep-staging $kept: $dst_rel/$f is not there, so staging has no build of it to keep: nothing was promoted"
             superseded+=("$f ($kept)")
             continue
         fi
@@ -196,7 +207,7 @@ declare -a new=()
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
     if [ -e "$dst/$f" ]; then
         if cmp -s "$src/$f" "$dst/$f"; then kept=$((kept + 1)); continue; fi
-        echo "refused staging/$kind/$f: staging holds it with other bytes than $rel/$f, and a promotion never replaces a published file" >&2
+        echo "refused $dst_rel/$f: $to holds it with other bytes than $rel/$f, and a promotion never replaces a published file" >&2
         clash=1
     else
         new+=("$f")
@@ -233,17 +244,18 @@ for f in ${new[@]+"${new[@]}"}; do
 done
 if [ "$kind" = rpm ]; then
     find "$dst" -type d -name repodata -prune -exec rm -rf {} +
-    REPO_FILE=$here/../../../packaging/staging/openmixer-staging.repo EMPTY_OK=true \
+    REPO_FILE=$("$here/../publish-rpms/channel-level.sh" repo-file "$to" "$work/repo") EMPTY_OK=true \
         "$here/../publish-rpms/publish-tree.sh" "$dst" "$work/empty" ${key:+"$key"}
 else
-    LABEL=OpenMixer-Staging EMPTY_OK=true "$here/../publish-debs/publish-tree.sh" "$dst" "$work/debs" ${key:+"$key"}
+    label=OpenMixer-Staging; [ "$to" = staging ] || label=OpenMixer-Devel
+    LABEL=$label EMPTY_OK=true "$here/../publish-debs/publish-tree.sh" "$dst" "$work/debs" ${key:+"$key"}
 fi
 
 # every promoted file is the wave's, byte for byte, at its path
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
-    cmp -s "$src/$f" "$dst/$f" || die "staging/$kind/$f is not the bytes of $rel/$f after the promotion"
+    cmp -s "$src/$f" "$dst/$f" || die "$dst_rel/$f is not the bytes of $rel/$f after the promotion"
 done
 what=$rel more=''
 [ -z "${PROMOTE_PACKAGES:-}" ] || what="$rel ($PROMOTE_PACKAGES)"
 [ "${#superseded[@]}" = 0 ] || more=", ${#superseded[@]} superseded by staging's own build"
-echo "promoted $what -> staging/$kind: ${#new[@]} file(s) copied, $kept already there with the same bytes, ${#pkgs[@]} package(s) of the wave in staging's index$more"
+echo "promoted $what -> $dst_rel: ${#new[@]} file(s) copied, $kept already there with the same bytes, ${#pkgs[@]} package(s) of the wave in staging's index$more"

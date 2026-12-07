@@ -44,6 +44,10 @@ on:
         type: string
         default: ''
         description: 'One proven line of the wave: the package (or source package) names, space separated, that move; empty promotes the whole DONE wave'
+      to:
+        type: string
+        default: 'staging'
+        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), which folds a wave''s channel into it (owner ruling 2026-12-07)'
       keep-staging:
         type: string
         default: ''
@@ -78,6 +82,10 @@ on:
         type: string
         default: ''
         description: 'One proven line of the wave: the package (or source package) names, space separated, that move; empty promotes the whole DONE wave'
+      to:
+        type: string
+        default: 'staging'
+        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), which folds a wave''s channel into it (owner ruling 2026-12-07)'
       keep-staging:
         type: string
         default: ''
@@ -99,7 +107,7 @@ defaults:
 
 jobs:
   rpm:
-    name: Promote devel/${{ inputs.wave }}/rpm into staging/rpm
+    name: Promote devel/${{ inputs.wave }}/rpm into ${{ inputs.to }}/rpm
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -122,9 +130,10 @@ jobs:
           releases: ${{ join(fromJSON(inputs.fedora-versions), ' ') }}
           packages: ${{ inputs.packages }}
           keep-staging: ${{ inputs.keep-staging }}
+          to: ${{ inputs.to }}
 
   deb:
-    name: Promote devel/${{ inputs.wave }}/deb into staging/deb
+    name: Promote devel/${{ inputs.wave }}/deb into ${{ inputs.to }}/deb
     needs: rpm
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -147,3 +156,4 @@ jobs:
           releases: ${{ join(fromJSON(inputs.suite-matrix), ' ') }}
           packages: ${{ inputs.packages }}
           keep-staging: ${{ inputs.keep-staging }}
+          to: ${{ inputs.to }}

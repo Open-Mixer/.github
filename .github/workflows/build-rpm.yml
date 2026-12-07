@@ -100,7 +100,7 @@ on:
       channel-level:
         type: string
         default: ''
-        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel with none takes the calling repository''s variable OMX_DEVEL_CHANNEL (the coordinator''s wave tool sets it for a wave''s line); with that unset it builds and publishes nothing (build once: staging is filled by promote-wave alone). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
+        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel, and a pull request into devel, with none take the ONE devel channel devel/rolling (owner ruling 2026-12-07; the calling repository''s OMX_DEVEL_CHANNEL overrides it while a wave tool still sets one). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
       candidate:
         type: string
         default: ''
@@ -305,9 +305,12 @@ jobs:
       - name: The channel level of a staged run
         id: level
         env:
-          # a pull request into devel reads the wave's channel exactly as the merge's push does (.github#329): the
-          # repository's OMX_DEVEL_CHANNEL is set by devel-chain.sh before the line's merge; a pull request into main never
-          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          # a pull request into devel reads the devel channel exactly as the merge's push does (.github#329); a pull request
+          # into main never.
+          # ONE rolling devel channel (owner ruling 2026-12-07): a merge to devel publishes into devel/rolling and a pull
+          # request into devel reads it (channel-level.sh devel, ONE-DEVEL-MARK); the repository's OMX_DEVEL_CHANNEL, while
+          # a wave tool still sets one, is honoured until the variables are cleared, then nothing chooses a channel
+          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && (vars.OMX_DEVEL_CHANNEL || 'devel/rolling') || '' }}
           STAGED: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           STAGING: ${{ inputs.staging }}
           DEVEL_PR: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' }}
@@ -317,7 +320,8 @@ jobs:
           # DC_BASE_CHANNEL sets the repository's OMX_DEVEL_BASE beside OMX_DEVEL_CHANNEL): read only where the wave is
           # and where a caller names the repository's own wave as its channel-level (a staging dry run of a wave line's
           # dispatched ci.yml: its base waves are what that wave's merge will read)
-          BASE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL)) && vars.OMX_DEVEL_BASE || '' }}
+          # the one devel channel has no base: a base is read only beside a wave's channel a variable still names
+          BASE: ${{ (vars.OMX_DEVEL_CHANNEL != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL))) && vars.OMX_DEVEL_BASE || '' }}
         run: |
           no() { echo "::error::$*"; exit 1; }
           # a candidate (the one-base spec, section 3): a staged run into a wave's devel channel, at exactly the head it names
