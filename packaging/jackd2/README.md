@@ -30,8 +30,17 @@ above a trixie stable update of the same upload (`+deb13u1` sorts below `+omx1`)
 jackd2 therefore moves the pin here, or this build would hide it. The deb-deps action builds it with Debian's own `debian/`. Lintian fails on an error
 only, because the warnings in Debian's packaging are Debian's to fix. The packages are `jackd2`,
 `libjack-jackd2-0`, `libjack-jackd2-dev` and `jackd2-firewire`. A tag `jackd2-*` publishes them through
-`.github/workflows/jackd2-deb.yml`. No RPM is built: the Fedora hosts we ship run PipeWire's JACK
-(`pipewire-jack-audio-connection-kit`), not jack2's jackd.
+`.github/workflows/jackd2-deb.yml`.
+
+Fedora's jack2 (`jack-audio-connection-kit`, 1.9.22-12 in Fedora 45) is built with `--db` against libdb 5.3 and
+leaks the same way, and our Fedora hosts that run jack2's jackd (owner, 2026-12-07: our fixed jack2 on every host
+that runs jack2) take ours. The source is Fedora's dist-git at the revision of the `jackd2-fc45` line of
+`.github/pins.txt`. `make-spec.sh` lays it out, copies the same patch beside the spec as `Patch100` after Fedora's
+own (the spec's `%autosetup -p1` applies them all), turns the Release `12%{?dist}` into `12.omx1%{?dist}` and adds a
+changelog entry. rpm sorts that above Fedora's 1.9.22-12 and below its next build, so a Fedora update moves the pin
+here as a Debian one does. The same workflow builds it for x86_64 and aarch64 with `rpmbuild`, after `spectool` fetches
+Fedora's Source0 and `sha512sum -c sources` checks it against Fedora's own sum, runs `check.sh` in each cell, and
+the same tag publishes the RPMs into `rpm/`.
 
 ## Proof
 
@@ -49,7 +58,7 @@ only, because the warnings in Debian's packaging are Debian's to fix. The packag
 When upstream jack2 and Debian's jackd2 carry the fix, one commit removes all of these together:
 
 - this directory;
-- the `jackd2-trixie` line of `.github/pins.txt`;
+- the `jackd2-trixie` and `jackd2-fc45` lines of `.github/pins.txt`;
 - the workflow and the test;
 - the apt pin in zynthian-sys (`/etc/apt/preferences.d/openmixer-jackd2`).
 

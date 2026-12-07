@@ -19,6 +19,9 @@ zita-convolver https://github.com/deepin-community/zita-convolver 930492863d7bdb
 # jackd2: Debian's own packaging repository at the commit of the version the Debian release ships, built with the jack2
 # metadata fix as one more quilt patch (packaging/jackd2); the line goes away with the patch when Debian carries the fix
 jackd2-trixie https://salsa.debian.org/multimedia-team/jackd2.git 3224206cc8cd0b0379d5174ca3a1981cc5a010dd
+# Fedora's own packaging of jack2 (dist-git jack-audio-connection-kit, f45: 1.9.22-12) at the commit of the build it
+# replaces, with the same fix as one more Patch (packaging/jackd2/make-spec.sh); goes away with the patch as the line above
+jackd2-fc45 https://src.fedoraproject.org/rpms/jack-audio-connection-kit.git ae68522c601d6639d0eae60f652fb7dd6d9bf201
 # LinuxSampler: KXStudio's own source packages (a Launchpad .dsc URL and the sha256 of that .dsc, not a git commit),
 # built with LinuxSampler's svn r3593 as one more quilt patch (packaging/linuxsampler); libgig-static is built only for
 # them to link. The lines go away with the patch when KXStudio rebuilds with it (KXStudio/Repository#331)
