@@ -22,7 +22,7 @@ on:
       runner:
         description: runner label (a private repository passes its own runners, e.g. arc-freemixer; a pull request from a fork always runs on GitHub-hosted runners)
         type: string
-        default: ubuntu-latest
+        default: ''
 
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # reads the CURRENT body from the API: an edited body starts no run, and a re-run replays the old payload

@@ -119,7 +119,7 @@ on:
         description: 'Create the GitHub release of v<version> with the promoted files'
       runner:
         type: string
-        default: 'ubuntu-latest'
+        default: ''
         description: 'Runner label for the x86 jobs, GitHub-hosted by default (a caller that needs a private runner passes it, e.g. arc-freemixer; the organisation variable OMX_RUNNER is not read; a pull request from a fork always runs on GitHub-hosted runners)'
     secrets:
       OPENMIXER_PACKAGES_SIGNING_KEY:
@@ -141,7 +141,7 @@ jobs:
   # holds it, and that the commit may carry the tag. A refusal here leaves everything as it was.
   find:
     name: Find the staged build
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -382,7 +382,7 @@ jobs:
     outputs:
       pushed: ${{ steps.publish.outputs.commit }}
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:${{ fromJSON(inputs.fedora-versions)[0] }}
@@ -446,7 +446,7 @@ jobs:
     name: Assemble the unsigned RPM tree, nothing is published
     needs: find
     if: ${{ inputs.rpm && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:${{ fromJSON(inputs.fedora-versions)[0] }}
@@ -509,7 +509,7 @@ jobs:
     outputs:
       pushed: ${{ steps.publish.outputs.commit }}
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -573,7 +573,7 @@ jobs:
     name: Assemble the unsigned DEB tree, nothing is published
     needs: find
     if: ${{ inputs.deb && !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -636,7 +636,7 @@ jobs:
     name: The channel serves the same bytes
     needs: [find, rpm, deb]
     if: ${{ !cancelled() && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) && needs.find.result == 'success' && (needs.rpm.result == 'success' || needs.rpm.result == 'skipped') && (needs.deb.result == 'success' || needs.deb.result == 'skipped') }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
       # the deb publish is the later push; a channel that already carried the tree pushed nothing and there is no wait
@@ -677,7 +677,7 @@ jobs:
     name: Install check (fc${{ matrix.fedora }}, ${{ matrix.arch }})
     needs: [find, served]
     if: ${{ !cancelled() && inputs.rpm && needs.served.result == 'success' }}
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:${{ matrix.fedora }}
@@ -731,7 +731,7 @@ jobs:
     name: Install check (${{ matrix.suite }}, ${{ matrix.arch }})
     needs: [find, served]
     if: ${{ !cancelled() && inputs.deb && needs.served.result == 'success' }}
-    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:${{ matrix.suite }}
@@ -786,7 +786,7 @@ jobs:
     needs: [find, served, verify-rpm, verify-deb]
     # the conditions of the release live here, so that the job which creates it can carry the tag condition alone
     if: ${{ !cancelled() && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) && needs.served.result == 'success' && (needs.verify-rpm.result == 'success' || needs.verify-rpm.result == 'skipped') && (needs.verify-deb.result == 'success' || needs.verify-deb.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - run: echo "the GitHub release may be created"
@@ -795,7 +795,7 @@ jobs:
     name: GitHub release
     needs: [find, release-go]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: write

@@ -64,7 +64,7 @@ jobs:
   deb:
     name: Installability (deb)
     if: inputs.deb-artifacts != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -98,7 +98,7 @@ jobs:
   rpm:
     name: Installability (rpm)
     if: inputs.rpm-artifacts != ''
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:45

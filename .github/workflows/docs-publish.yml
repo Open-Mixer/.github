@@ -62,7 +62,7 @@ on:
       runner:
         description: runner label
         type: string
-        default: ubuntu-24.04
+        default: ''
     secrets:
       PAGES_TOKEN:
         required: false
@@ -78,7 +78,7 @@ env:
 jobs:
   build:
     name: generated reference (make ${{ inputs.target }})
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: ${{ inputs.image }}
@@ -199,7 +199,7 @@ jobs:
     name: the Pages deployment carries the reference
     needs: publish
     if: needs.publish.outputs.commit != ''
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 35
     steps:
       - uses: Open-Mixer/.github/.github/actions/pages-live@openmixer-v1

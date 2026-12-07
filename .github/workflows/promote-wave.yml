@@ -108,7 +108,7 @@ defaults:
 jobs:
   rpm:
     name: Promote devel/${{ inputs.wave }}/rpm into ${{ inputs.to }}/rpm
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: fedora:45
@@ -135,7 +135,7 @@ jobs:
   deb:
     name: Promote devel/${{ inputs.wave }}/deb into ${{ inputs.to }}/deb
     needs: rpm
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie

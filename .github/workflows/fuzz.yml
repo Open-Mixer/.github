@@ -35,7 +35,7 @@ on:
       runs-on:
         description: the runner; a pull request from a fork always runs on ubuntu-latest, whatever is passed here
         type: string
-        default: ubuntu-latest
+        default: ''
       timeout-minutes:
         type: number
         default: 30
@@ -50,7 +50,7 @@ defaults:
 jobs:
   fuzz:
     name: fuzz
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runs-on }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runs-on || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     container:
       image: ${{ inputs.image }}
