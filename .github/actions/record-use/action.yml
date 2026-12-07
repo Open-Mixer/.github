@@ -85,4 +85,4 @@ runs:
         channel: ${{ inputs.channel }}
         tag: use ${{ inputs.use }} ${{ inputs.name }} ${{ inputs.version }}
         what: ${{ steps.tree.outputs.tree }}/used
-        rebuild: bash "${{ runner.temp }}/record-use-again.sh"
+        rebuild: 'bash "$RUNNER_TEMP/record-use-again.sh"'
