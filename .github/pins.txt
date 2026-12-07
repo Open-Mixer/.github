@@ -16,9 +16,14 @@ ams-lv2 https://github.com/blablack/ams-lv2 f029b1e4ad7717d11fb3b1b8201ea5abac21
 calf https://github.com/calf-studio-gear/calf 60c4963333de726f0a6d502d97fffe8d7dec8499
 DISTRHO-Ports https://github.com/DISTRHO/DISTRHO-Ports 43330739392197cd1b3b0df23b194879ddf68f23
 zita-convolver https://github.com/deepin-community/zita-convolver 930492863d7bdb7922fb7b587ccb8fb1290a1811
-# jackd2: Debian's own packaging repository at the commit of the version the Debian release ships, built with the jack2
-# metadata fix as one more quilt patch (packaging/jackd2); the line goes away with the patch when Debian carries the fix
-jackd2-trixie https://salsa.debian.org/multimedia-team/jackd2.git 3224206cc8cd0b0379d5174ca3a1981cc5a010dd
+# Debian backports of ours (packaging/backport, owner ruling 2026-12-07): a package we ship newer than the stable release
+# is the release's backports binary as it is when there is one, otherwise Debian testing's own packaging repository at
+# the commit of its upload, rebuilt for the release as <version>~bpo<N>+1omx1 with only our patches.
+# jackd2: testing's 1.9.22~dfsg-6 with the jack2 metadata fix (packaging/jackd2); goes away when Debian carries the fix
+jackd2-trixie https://salsa.debian.org/multimedia-team/jackd2.git d01b92ad341a6ee7a5914f90f280c327c6334509
+# pipewire: testing's 1.6.12-1, for the jack_client_close fix trixie's 1.4.2 lacks (packaging/pipewire); goes away when
+# trixie-backports carries 1.6.10 or newer
+pipewire-trixie https://salsa.debian.org/utopia-team/pipewire.git a1c3ccdcdffa89affa3827e6f62ad315fd85ab1b
 # LinuxSampler: KXStudio's own source packages (a Launchpad .dsc URL and the sha256 of that .dsc, not a git commit),
 # built with LinuxSampler's svn r3593 as one more quilt patch (packaging/linuxsampler); libgig-static is built only for
 # them to link. The lines go away with the patch when KXStudio rebuilds with it (KXStudio/Repository#331)

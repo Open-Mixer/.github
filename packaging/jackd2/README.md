@@ -21,21 +21,26 @@ The fix is three jack2 commits, offered upstream. Here they are one quilt patch,
 
 ## What is built
 
-The source is Debian's packaging repository, untouched, at the commit of the `jackd2-trixie` line of
-`.github/pins.txt`. No bookworm package is built, by the owner ruling of 2026-11-16 that no release is built for
-bookworm; the patch applies to bookworm's 1.9.21 as well, and a `jackd2-bookworm` pin is all a bookworm build would
-need. `make-source.sh` lays it out, appends the patch to `debian/patches/series` and adds a
-`<Debian version>+omx1` changelog entry. That version sorts above the Debian build it replaces, and also
-above a trixie stable update of the same upload (`+deb13u1` sorts below `+omx1`). A stable update of
-jackd2 therefore moves the pin here, or this build would hide it. The deb-deps action builds it with Debian's own `debian/`. Lintian fails on an error
-only, because the warnings in Debian's packaging are Debian's to fix. The packages are `jackd2`,
-`libjack-jackd2-0`, `libjack-jackd2-dev` and `jackd2-firewire`. A tag `jackd2-*` publishes them through
-`.github/workflows/jackd2-deb.yml`. No RPM is built: the Fedora hosts we ship run PipeWire's JACK
+A Debian backport (`packaging/backport`, owner ruling 2026-12-07): Debian testing's packaging repository, at the
+commit of its 1.9.22~dfsg-6 upload named by the `jackd2-trixie` line of `.github/pins.txt`, rebuilt for trixie as
+Debian builds a backport, with the patch as one more quilt patch. `make-source.sh` lays it out, `adjust.sh` makes the one
+change to Debian's packaging and a `<testing version>~bpo13+1omx1` changelog entry goes on top. That version sorts above
+trixie's 1.9.22~dfsg-4 and above our earlier 1.9.22~dfsg-4+omx1, and below Debian's next upload.
+
+The change, `adjust.sh`: 1.9.22~dfsg-6 dropped `libdb-dev` from Build-Depends (#1119202, Berkeley DB is leaving
+Debian), and jack2 built without it has no metadata store at all. Zynthian reads and watches JACK metadata
+(zynautoconnect's UMPEndpointName and property-change callback), and the store is what the patch fixes, so the backport
+Build-Depends on `libdb-dev` again; trixie still has libdb5.3.
+
+No bookworm package is built (owner ruling 2026-11-16). The deb-deps action builds it with Debian's own `debian/`.
+Lintian fails on an error only, because the warnings in Debian's packaging are Debian's to fix. The packages are
+`jackd2`, `libjack-jackd2-0`, `libjack-jackd2-dev` and `jackd2-firewire`. A tag `jackd2-*` publishes them through
+`.github/workflows/debian-backport-deb.yml`. No RPM is built: the Fedora hosts we ship run PipeWire's JACK
 (`pipewire-jack-audio-connection-kit`), not jack2's jackd.
 
 ## Proof
 
-`tests/jackd2-metadata.sh` runs as root in a `debian:trixie` container. It uses `check.sh` and
+`tests/jackd2-backport.sh` runs as root in a `debian:trixie` container. It uses `check.sh` and
 `probe.c`, which kill a probe client with SIGKILL 200 times and then SIGKILL and restart jackd:
 
 1. Debian's own jackd2 must LEAK. This is the positive control.

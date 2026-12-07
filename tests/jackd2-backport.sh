@@ -6,9 +6,9 @@
 # jackd restart does not clear it. In a Debian container (bookworm or trixie), as root, with the network:
 #   - Debian's own jackd2 leaks (packaging/jackd2/check.sh says LEAK: the positive control, a check that never sees
 #     the leak proves nothing);
-#   - ours, built by the deb-deps action from packaging/jackd2 at the pins.txt commit and installed over it, does not
-#     (check.sh says FIXED);
-#   - its version sorts above the Debian build it replaces;
+#   - ours, Debian testing's jackd2 rebuilt as a backport by the deb-deps action from packaging/jackd2 at the pins.txt
+#     commit and installed over it, does not (check.sh says FIXED);
+#   - its version, <testing version>~bpo13+1omx1, sorts above the Debian build it replaces;
 #   - the same source built without the patch (JACKD2_WITHOUT_PATCH=1) leaks again: the patch, not the rebuild, is
 #     what fixes it.
 # DEATHS (default 200) is how many clients each check kills.
@@ -39,10 +39,10 @@ check "Debian's jackd2 $debian_version leaks (positive control)" 1
 "$here/.github/actions/deb-deps/build.sh" "$work/ours" jackd2 >"$work/build.log" 2>&1 \
     || { tail -40 "$work/build.log"; bad "our jackd2 builds"; exit 1; }
 ours=$(dpkg-query -W -f='${Version}' jackd2)
-if dpkg --compare-versions "$ours" gt "$debian_version" && [ "$ours" = "$debian_version+omx1" ]; then
+if dpkg --compare-versions "$ours" gt "$debian_version" && [[ $ours == *~bpo13+1omx1 ]]; then
     ok "ours, $ours, sorts above Debian's $debian_version"
 else
-    bad "ours, $ours, is not $debian_version+omx1 above Debian's"
+    bad "ours, $ours, is not a <testing version>~bpo13+1omx1 above Debian's $debian_version"
 fi
 check "ours releases what dead clients leave" 0
 
