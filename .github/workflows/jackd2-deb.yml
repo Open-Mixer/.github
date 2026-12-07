@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
-name: jackd2 DEBs
+name: jackd2 DEBs and RPMs
 
 # Builds Debian's own jackd2 (jackd2, libjack-jackd2-0, libjack-jackd2-dev, jackd2-firewire) with the jack2 metadata fix
 # (jackaudio/jack2#988) as one more quilt patch, from the Debian packaging commit of the jackd2-<release> line of
-# .github/pins.txt (packaging/jackd2/make-source.sh), for trixie on both architectures; proves in each cell
-# that the installed jackd2 releases what dead clients leave (packaging/jackd2/check.sh); and publishes it into deb/
-# of the Pages repository. Released by a tag, once per change: a published version is never rebuilt with new bytes.
+# .github/pins.txt (packaging/jackd2/make-source.sh), for trixie on both architectures; and Fedora's own
+# jack-audio-connection-kit with the same fix as one more Patch, from Fedora's dist-git at the revision of the
+# jackd2-fc<release> line (packaging/jackd2/make-spec.sh), for fc45 on both architectures (owner 2026-12-07: our fixed
+# jack2 on every host that runs jack2). Proves in each cell that the installed jackd2 releases what dead clients leave
+# (packaging/jackd2/check.sh), and publishes the DEBs into deb/ and the RPMs into rpm/ of the Pages repository. Released by a tag, once per change: a published version is never rebuilt with new bytes.
 # packaging/jackd2/README.md says when it goes away.
 #
 # A push of a tag `jackd2-*` publishes; a run by hand is a dry run: it builds and assembles an unsigned tree as an
@@ -113,6 +115,89 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}
 
+  plan-rpm:
+    name: Plan the RPM cells
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cells: ${{ steps.matrix.outputs.cells }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: matrix
+        uses: ./.github/actions/release-matrix
+        with:
+          kind: rpm
+          matrix: ${{ inputs.matrix }}
+          wave: ${{ vars.OMX_RELEASE_MATRIX }}
+          releases: '["45"]'
+          arches: '["x86_64", "aarch64"]'
+
+  build-rpm:
+    name: Build (fc${{ matrix.fedora }}, ${{ matrix.arch }})
+    needs: [preflight, plan-rpm]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || github.event.pull_request.head.repo.fork && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    container:
+      image: fedora:${{ matrix.fedora }}
+      # jackd and the metadata store live in /dev/shm, more than Docker's 64 MB default
+      options: --shm-size=1g
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan-rpm.outputs.cells) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the build tools
+        run: dnf install -y --setopt=install_weak_deps=False git rpm-build rpmdevtools dnf-plugins-core
+
+      - uses: actions/checkout@v4
+
+      - name: Build Fedora's jack2 with the fix
+        env:
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          set -euo pipefail
+          packaging/jackd2/make-spec.sh rpmsrc
+          cd rpmsrc
+          spectool -g jack-audio-connection-kit.spec
+          sha512sum -c sources
+          dnf builddep -y --setopt=install_weak_deps=False jack-audio-connection-kit.spec
+          rpmbuild -ba --define "_sourcedir $PWD" --define "_topdir $GITHUB_WORKSPACE/rpmbuild" jack-audio-connection-kit.spec
+
+      - name: The installed jackd2 releases what dead clients leave
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          dnf install -y --setopt=install_weak_deps=False gcc libdb-utils procps-ng \
+            rpmbuild/RPMS/"$ARCH"/jack-audio-connection-kit-[0-9]*.rpm rpmbuild/RPMS/"$ARCH"/jack-audio-connection-kit-devel-[0-9]*.rpm
+          packaging/jackd2/check.sh 200
+
+      - name: Stage the packages and check what they carry
+        env:
+          ARCH: ${{ matrix.arch }}
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          find rpmbuild/RPMS -name '*.rpm' ! -name '*-debuginfo-*' ! -name '*-debugsource-*' -exec cp {} release/ \;
+          # the source package is the same for both architectures: one build files it, so the two never race for the name
+          [ "$ARCH" != x86_64 ] || cp rpmbuild/SRPMS/jack-audio-connection-kit-[0-9]*.src.rpm release/
+          for f in release/*.rpm; do rpm -qp --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' "$f"; done
+          evr=$(rpm -qp --qf '%{VERSION}-%{RELEASE}\n' release/*.rpm | sort -u)
+          [ "$(printf '%s\n' "$evr" | wc -l)" = 1 ] || { echo "::error::the packages carry more than one version: $evr"; exit 1; }
+          case "$evr" in *.omx1.fc"$FEDORA") ;; *) echo "::error::$evr is not our .omx1 build for fc$FEDORA"; exit 1 ;; esac
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jackd2-rpms-fc${{ matrix.fedora }}-${{ matrix.arch }}
+          path: release/*.rpm
+          if-no-files-found: error
+          retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}
+
   # Debian's jackd2 leaks, ours does not, and ours without the patch leaks again (tests/jackd2-metadata.sh)
   proof:
     name: Debian's jackd2 leaks, ours does not, ours without the patch does
@@ -191,6 +276,72 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: jackd2-unsigned-apt-tree
+          path: build/repo/**
+          if-no-files-found: error
+          retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}
+
+  publish-rpm:
+    name: Sign and publish the RPMs
+    needs: [plan-rpm, build-rpm, proof]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:45
+    concurrency:
+      group: publish-Open-Mixer/open-mixer.github.io
+      cancel-in-progress: false
+    env:
+      DO_PUBLISH: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jackd2-rpms-*
+          merge-multiple: true
+          path: collected
+
+      - uses: ./.github/actions/publish-rpms
+        with:
+          rpm-dir: collected
+          tag: jackd2
+          sign: 'true'
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+
+  publish-rpm-dry-run:
+    name: Assemble the unsigned RPM tree, nothing is published
+    needs: [plan-rpm, build-rpm, proof]
+    if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:45
+    env:
+      DO_PUBLISH: 'false'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: jackd2-rpms-*
+          merge-multiple: true
+          path: collected
+
+      - uses: ./.github/actions/publish-rpms
+        with:
+          rpm-dir: collected
+          tag: jackd2
+          sign: 'false'
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          publish-token: ${{ secrets.PAGES_TOKEN }}
+          site-gpg-key: ${{ secrets.SITE_GPG_KEY }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jackd2-unsigned-rpm-tree
           path: build/repo/**
           if-no-files-found: error
           retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}
