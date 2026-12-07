@@ -253,7 +253,7 @@ jobs:
       # read, empty for every other run; the install check requires it, with the build record naming the candidate
       candidate-version: ${{ inputs.candidate != '' && steps.devel.outputs.version || '' }}
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
-      # green with a notice (release-preflight); the pull request into devel is where the missing bump is red
+      # green with a notice (release-preflight); the pull request into devel only reports it (devel-bump-check)
       skip: ${{ steps.preflight.outputs.skip }}
       # devel/<wave> when this run reads and publishes a wave's devel channel, empty otherwise (the level step)
       devel-channel: ${{ steps.level.outputs.devel }}
@@ -409,9 +409,10 @@ jobs:
         with:
           kind: rpm
 
-      # a pull request into devel that changes a package while its version is published already is refused by name: its
-      # merge would publish nothing. The public channel is read with the run's own token (.github#289)
-      - name: A pull request into devel that changes a package carries its version bump
+      # a pull request into devel that changes a package while its version is published already is REPORTED by name, never
+      # refused: a merge never raises the version, the one raise is at publish (owner 2026-12-05). The public channel is
+      # read with the run's own token (.github#289)
+      - name: A pull request into devel that changes a published package is reported
         if: (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')
         uses: Open-Mixer/.github/.github/actions/devel-bump-check@openmixer-v1
         with:

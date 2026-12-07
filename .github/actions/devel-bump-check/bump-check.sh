@@ -3,13 +3,15 @@
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # bump-check.sh <kind> <version> <name> <package>...   (paths of the channel tree on stdin; run in the checkout)
 #
-# A change to a package carries its version bump (.github#289). When the channel root or staging holds <version> of a
-# package of that kind (../release-preflight/already-served.sh, STAGING=true, KIND=<kind>, RELEASES as set), the head is
-# judged by ../package-paths/served-change.sh, as the merge to devel is (release-preflight): against BUILT, the commit
-# that built it (staging/<kind>/built/<name>/<version>.commit, read by the action), or, with no record, the pull
-# request's own change from CHANGE_BASE (merge-base of its base and head). Every path that can change a package is
-# refused by name; exempt paths alone pass. A version published nowhere passes. EXEMPT is the bump-exempt at the merge base
-# (the action, base-exempt.sh), and JUDGED names both values when the head's differs (.github#292).
+# A change to a package at a published version is REPORTED on a pull request, never refused (.github#289; owner
+# 2026-12-05: a merge never raises the version). When the channel root or staging holds <version> of a package of that
+# kind (../release-preflight/already-served.sh, STAGING=true, KIND=<kind>, RELEASES as set), the head is judged by
+# ../package-paths/served-change.sh, as the merge to devel is (release-preflight): against BUILT, the commit that built
+# it (staging/<kind>/built/<name>/<version>.commit, read by the action), or, with no record, the pull request's own
+# change from CHANGE_BASE (merge-base of its base and head). Every path that can change a package is reported by name as
+# ::warning:: and the step passes; exempt paths alone pass with no report. A version published nowhere passes. EXEMPT is
+# the bump-exempt at the merge base (the action, base-exempt.sh), and JUDGED names both values when the head's differs
+# (.github#292).
 set -euo pipefail
 usage='usage: bump-check.sh <kind> <version> <name> <package>...'
 kind=${1:?$usage}; version=${2:?$usage}; name=${3:?$usage}
@@ -27,9 +29,15 @@ echo "::notice::v$version is published already ($served)"
 # values when the head's differs (base-exempt.sh, .github#292)
 judged=${JUDGED:-}
 [ -z "$judged" ] || echo "::notice::$judged: this pull request is judged by the base value; a changed bump-exempt takes effect once it is on devel"
-"$here/../package-paths/served-change.sh" "$version" "staging/$kind/built/$name/$version.commit" "${BUILT:-}" "${CHANGE_BASE:-}" \
-    "this pull request (merge-base..head)" || {
-    echo "::error::v$version is published already ($served): a change to the package needs its version bump"
-    [ -z "$judged" ] || echo "::error::$judged: judged by the base value, so the change above is packaged; land the bump-exempt change in a pull request that changes no packaged path"
-    exit 1
-}
+# REPORT-ONLY (owner 2026-12-05: a merge never raises the version; the one raise is at publish, by one script): a change to
+# a package at a published version is reported as ::warning::, each path named, and the step passes. The merge to devel
+# and the publish still refuse it (release-preflight runs served-change.sh as it stands).
+if out=$("$here/../package-paths/served-change.sh" "$version" "staging/$kind/built/$name/$version.commit" "${BUILT:-}" "${CHANGE_BASE:-}" \
+    "this pull request (merge-base..head)" 2>&1); then
+    printf '%s\n' "$out"
+    exit 0
+fi
+printf '%s\n' "$out" | sed -e 's/^::error::/::warning::/' -e 's/: bump the version$/: the version is raised at publish/'
+echo "::warning::v$version is published already ($served): this change is packaged, and its version is raised once, at publish, never in a pull request"
+[ -z "$judged" ] || echo "::warning::$judged: judged by the base value, so the change above is packaged"
+exit 0
