@@ -422,9 +422,11 @@ for kind in ("rpm", "deb"):
 PY2
 echo "a merge to devel refuses, naming each, the files the channel holds already, and places nothing: ok"
 
-# ---- 8. the pull request into devel is where a missing version bump is red (F5): the workflow's own bump step, run on a
-#      git tree whose head changes src/ while the channel holds its version, is refused naming the path and the served
-#      file; docs, *.md and .github/ alone pass; a new version passes; the channel is read with the run's github.token.
+# ---- 8. the pull request into devel REPORTS a change to a package whose version is published (owner 2026-12-05: a
+#      merge never raises the version; the one raise is at publish, by one script): the workflow's own bump step, run on a
+#      git tree whose head changes src/ while the channel holds its version, passes and reports, as ::warning::, the path
+#      and the served file; docs, *.md and .github/ alone pass with no report; a new version passes; the channel is read
+#      with the run's github.token. The merge to devel and the publish still refuse (release-preflight, section above).
 g=$t/pr; rm -rf "$g"; mkdir -p "$g/src" "$g/docs"
 gitc() { git -C "$g" -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false "$@"; }
 echo a > "$g/src/a.c"; echo d > "$g/docs/x.md"; echo r > "$g/README.md"
@@ -453,6 +455,11 @@ bumprun() { # bumprun <kind> <version> [extra exempt globs] -> status; log in $t
         token=gh-run-token caller-workflow="${CALLER:-}"
     (cd "$g" && RECORD=$base STATE=$t/state PATH=$t/pbin:$PATH bash "$t/bump-$1.sh") > "$t/bump.out" 2>&1
 }
+reported() { # reported <what>: the step passed and its report says the version is raised at publish, not here
+    grep -qF "is raised once, at publish, never in a pull request" "$t/bump.out" || { cat "$t/bump.out"; fail "no publish-raise report: $1"; }
+    grep -q "^::error::" "$t/bump.out" && { cat "$t/bump.out"; fail "a report-only bump check printed an error: $1"; }
+    return 0
+}
 # R2: the default exempt list is .github/** alone; README.md and docs/ ship in packages (%doc README.md), so they
 # change the package unless the repository adds them through bump-exempt
 mkdir -p "$g/.github/workflows"; echo w > "$g/.github/workflows/ci.yml"; gitc add -A; gitc commit -q -m workflow
@@ -463,32 +470,37 @@ bumprun rpm 1.2.0 || { cat "$t/bump.out"; fail "build-rpm.yml: a pull request in
 bumprun deb 1.2.0 || { cat "$t/bump.out"; fail "build-deb.yml: a pull request changing .github/ alone at a served version with no record was refused"; }
 grep -qF '::notice::v1.2.0 is served and staging/deb/built/omx-a/1.2.0.commit does not record the commit that built it; this pull request (merge-base..head) changes no package' "$t/bump.out" || { cat "$t/bump.out"; fail "build-deb.yml: the green pass does not name the missing record"; }
 echo b > "$g/docs/x.md"; echo r2 > "$g/README.md"; gitc add -A; gitc commit -q -m docs
-bumprun rpm 1.2.0 && { cat "$t/bump.out"; fail "build-rpm.yml: a pull request into devel changing README.md and docs/ at a published version passed (README.md ships as %doc)"; }
+bumprun rpm 1.2.0 || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-rpm.yml: a pull request into devel changing README.md and docs/ at a published version passed (README.md ships as %doc)"; }
+reported "build-rpm.yml: a pull request into devel changing README.md and docs/ at a published version passed (README.md ships as %doc)"
 for p in README.md docs/x.md; do
-    grep -qF "::error::$p changes the package since $base" "$t/bump.out" || { cat "$t/bump.out"; fail "the bump refusal does not name $p"; }
+    grep -qF "::warning::$p changes the package since $base" "$t/bump.out" || { cat "$t/bump.out"; fail "the bump report does not name $p"; }
 done
 bumprun rpm 1.2.0 'docs/** README.md' || { cat "$t/bump.out"; fail "build-rpm.yml: the paths a repository adds to bump-exempt were not exempt"; }
 echo c > "$g/src/a.c"; gitc add -A; gitc commit -q -m code
-bumprun rpm 1.2.0 && { cat "$t/bump.out"; fail "build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"; }
-if ! { grep -qF "::error::src/a.c changes the package since $base, the build of the served v1.2.0: bump the version" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
-    cat "$t/bump.out"; fail "build-rpm.yml: the bump refusal does not name the changed path and the served file"
+bumprun rpm 1.2.0 || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"; }
+reported "build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"
+if ! { grep -qF "::warning::src/a.c changes the package since $base, the build of the served v1.2.0: the version is raised at publish" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
+    cat "$t/bump.out"; fail "build-rpm.yml: the bump report does not name the changed path and the served file"
 fi
-grep '::error::' "$t/bump.out" | grep -q 'ci.yml' && { cat "$t/bump.out"; fail "the bump refusal names an exempt path"; }
-bumprun rpm 1.2.0 'docs/** README.md' && { cat "$t/bump.out"; fail "build-rpm.yml: src/ passed with docs added to bump-exempt"; }
-grep '::error::' "$t/bump.out" | grep -q 'docs/x.md\|README.md\|ci.yml' && { cat "$t/bump.out"; fail "the bump refusal names a path the repository exempted"; }
+grep '::warning::' "$t/bump.out" | grep -q 'ci.yml' && { cat "$t/bump.out"; fail "the bump report names an exempt path"; }
+bumprun rpm 1.2.0 'docs/** README.md' || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-rpm.yml: src/ passed with docs added to bump-exempt"; }
+reported "build-rpm.yml: src/ passed with docs added to bump-exempt"
+grep '::warning::' "$t/bump.out" | grep -q 'docs/x.md\|README.md\|ci.yml' && { cat "$t/bump.out"; fail "the bump report names a path the repository exempted"; }
 grep -qx 'Authorization: Bearer gh-run-token' "$t/state/auth" || { cat "$t/state/auth"; fail "the bump check did not read the channel with the run's github.token"; }
-bumprun deb 1.2.0 && { cat "$t/bump.out"; fail "build-deb.yml: a pull request into devel changing src/ at a version the channel root holds passed"; }
-grep -q 'deb/debian/trixie/amd64/omx-a_1.2.0_amd64.deb' "$t/bump.out" || { cat "$t/bump.out"; fail "build-deb.yml: the bump refusal does not name the served deb"; }
-grep -qF '::error::src/a.c changes the package in this pull request (merge-base..head), and the served v1.2.0 has no build record' "$t/bump.out" || { cat "$t/bump.out"; fail "build-deb.yml: the red without a record does not name src/a.c"; }
+bumprun deb 1.2.0 || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-deb.yml: a pull request into devel changing src/ at a version the channel root holds passed"; }
+reported "build-deb.yml: a pull request into devel changing src/ at a version the channel root holds passed"
+grep -q 'deb/debian/trixie/amd64/omx-a_1.2.0_amd64.deb' "$t/bump.out" || { cat "$t/bump.out"; fail "build-deb.yml: the bump report does not name the served deb"; }
+grep -qF '::warning::src/a.c changes the package in this pull request (merge-base..head), and the served v1.2.0 has no build record' "$t/bump.out" || { cat "$t/bump.out"; fail "build-deb.yml: the report without a record does not name src/a.c"; }
 bumprun rpm 1.3.0 || { cat "$t/bump.out"; fail "build-rpm.yml: a pull request into devel carrying a new version was refused"; }
 # G1: a pull request is judged by the bump-exempt its caller workflow has at the merge base, not by a value it changes
 # itself. The caller is .github/workflows/release.yml (absent at the base: the default, empty).
 caller=Open-Mixer/omx-a/.github/workflows/release.yml@refs/pull/7/merge
 relyml() { mkdir -p "$g/.github/workflows"; printf 'on: {push: {branches: [devel]}, pull_request: {}}\njobs:\n  rpm:\n    uses: Open-Mixer/.github/.github/workflows/build-rpm.yml@openmixer-v1\n    with:\n      package-name: omx-a\n      bump-exempt: %s\n' "'$1'" > "$g/.github/workflows/release.yml"; }
 gitc checkout -q -b widen "$base"; relyml 'tools/**'; mkdir -p "$g/tools"; echo t > "$g/tools/x.py"; gitc add -A; gitc commit -q -m widen-and-change
-CALLER=$caller bumprun rpm 1.2.0 'tools/**' && { cat "$t/bump.out"; fail "a pull request widening bump-exempt to cover its own tools/x.py passed"; }
-grep -qF "bump-exempt is '' at the merge base and 'tools/**' at the head" "$t/bump.out" || { cat "$t/bump.out"; fail "the refusal does not show both bump-exempt values"; }
-grep -qF "::error::tools/x.py changes the package since $base" "$t/bump.out" || { cat "$t/bump.out"; fail "the refusal does not name tools/x.py under the base value"; }
+CALLER=$caller bumprun rpm 1.2.0 'tools/**' || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: a pull request widening bump-exempt to cover its own tools/x.py passed"; }
+reported "a pull request widening bump-exempt to cover its own tools/x.py passed"
+grep -qF "bump-exempt is '' at the merge base and 'tools/**' at the head" "$t/bump.out" || { cat "$t/bump.out"; fail "the report does not show both bump-exempt values"; }
+grep -qF "::warning::tools/x.py changes the package since $base" "$t/bump.out" || { cat "$t/bump.out"; fail "the report does not name tools/x.py under the base value"; }
 gitc checkout -q -b widen-only "$base"; relyml 'tools/**'; gitc add -A; gitc commit -q -m widen-only; X=$(gitc rev-parse HEAD)
 CALLER=$caller bumprun rpm 1.2.0 'tools/**' || { cat "$t/bump.out"; fail "a pull request that only widens bump-exempt (.github/ alone) was refused"; }
 grep -qF "bump-exempt is '' at the merge base and 'tools/**' at the head" "$t/bump.out" || { cat "$t/bump.out"; fail "the pass of a widening pull request does not show both values"; }

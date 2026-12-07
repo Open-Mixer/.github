@@ -46,7 +46,7 @@ inputs:
     description: "'true' lets a staging channel never published (index and key both 404) be skipped with a notice; only for the first layer of a wave. Off, the 404 fails the step"
     default: 'false'
   devel-channel:
-    description: "a wave's name, <wave> or devel/<wave> ([a-z0-9-]+): adds the devel channel of that wave above staging (priority 5 / pin 650), and staging with it; empty adds none"
+    description: "a devel channel, <name> or devel/<name> ([a-z0-9-]+): adds it above staging (priority 5 / pin 650), and staging with it; empty adds the ONE devel channel (channel-level.sh devel) on a pull request into devel or a push to devel, and none otherwise"
     default: ''
   devel-base:
     description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and ranked with staging by version (priority 10, staging's; a base never outranks a higher version in staging); needs devel-channel"
@@ -108,7 +108,18 @@ runs:
         TOKEN: ${{ github.token }}
       run: '"$GITHUB_ACTION_PATH/devel-pr.sh"'
 
-    - if: inputs.staging == 'true' || inputs.devel-channel != '' || steps.target.outputs.devel-pr == 'true'
+    # the devel channel this run reads: the caller's devel-channel, else the ONE rolling devel channel for a run into
+    # devel (devel-level.sh, owner ruling 2026-12-07), else none
+    - id: devel
+      shell: bash
+      env:
+        WAVE: ${{ inputs.devel-channel }}
+        RELEASE_PACKAGE: ${{ inputs.release-package }}
+        DEVEL_PR: ${{ steps.target.outputs.devel-pr }}
+        PUSH_DEVEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
+      run: '"$GITHUB_ACTION_PATH/devel-level.sh"'
+
+    - if: inputs.staging == 'true' || steps.devel.outputs.channel != '' || steps.target.outputs.devel-pr == 'true'
       shell: bash
       env:
         BASE_URL: ${{ inputs.base-url }}
@@ -129,12 +140,12 @@ runs:
           apt-cache policy | grep -A1 'staging/deb' || true
         fi
 
-    - if: inputs.devel-channel != '' && inputs.release-package == 'openmixer-release'
+    - if: steps.devel.outputs.channel != '' && inputs.release-package == 'openmixer-release'
       shell: bash
       env:
         BASE_URL: ${{ inputs.base-url }}
         SUITE: ${{ inputs.suite }}
-        WAVE: ${{ inputs.devel-channel }}
+        WAVE: ${{ steps.devel.outputs.channel }}
       run: |
         set -euo pipefail
         LEVEL=devel/${WAVE#devel/} "$GITHUB_ACTION_PATH/add-staging.sh"
@@ -153,7 +164,7 @@ runs:
       env:
         BASE_URL: ${{ inputs.base-url }}
         SUITE: ${{ inputs.suite }}
-        WAVE: ${{ inputs.devel-channel }}
+        WAVE: ${{ steps.devel.outputs.channel }}
         BASES: ${{ inputs.devel-base }}
       run: |
         set -euo pipefail

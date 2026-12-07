@@ -7,6 +7,12 @@
 #
 #   channel-level.sh tree <rpm|deb> <level>      prints the tree of the level: staging/<kind> or devel/<wave>/<kind>
 #   channel-level.sh wave <level>                prints <wave> of devel/<wave> (or of a bare <wave>)
+#   channel-level.sh devel                       prints the ONE devel channel's level, devel/rolling (owner ruling
+#                                                2026-12-07: one rolling devel channel; every merge to a repository's
+#                                                devel publishes there, every CI of a pull request into devel reads it,
+#                                                and no per-wave channel and no base wave is chosen any more). This is
+#                                                its one declaration: the workflows' literal is held to it by
+#                                                tests/one-devel-channel.sh.
 #   channel-level.sh repo-file <level> <dir>     writes the dnf repository file the level's rpm tree serves into <dir>
 #                                                (devel: openmixer-devel.repo with the wave written in) and prints its path
 #
@@ -14,7 +20,8 @@
 # Anything else is refused, naming it: a level is joined into a path of the channel, so `devel/../rpm` or an empty wave
 # must never reach a mkdir, a copy or a `git add`.
 set -euo pipefail
-usage='usage: channel-level.sh tree <rpm|deb> <level> | wave <level> | repo-file <level> <dir>'
+usage='usage: channel-level.sh tree <rpm|deb> <level> | wave <level> | devel | repo-file <level> <dir>'
+DEVEL_LEVEL=devel/rolling  # ONE-DEVEL-MARK
 here=$(dirname "$(readlink -f "$0")")
 die() { echo "channel-level: $*" >&2; exit 1; }
 
@@ -38,6 +45,9 @@ tree)
     case $kind in rpm | deb) ;; *) die "rpm or deb, not '$kind'" ;; esac
     check_level "$level"
     if [ "$level" = staging ]; then echo "staging/$kind"; else echo "devel/$(wave_of "$level")/$kind"; fi
+    ;;
+devel)
+    echo "$DEVEL_LEVEL"
     ;;
 wave)
     [ "${2:?$usage}" != staging ] || die "staging is a level of its own, not a wave"

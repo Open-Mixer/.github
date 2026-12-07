@@ -11,7 +11,7 @@ The rules, each a string comparison:
     EXACTLY   github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')   . Anything else (an extra `||` or
     `&&`, `always()`, an input, a step-level `if` instead) is refused by job name.
  2. Not publishing, by proof: (a) a push whose `what` is a LITERAL (no `${{`) that, normalised (no `..`, no `//`),
-    starts with staging/ : the stage builds and the purge of staging, which feed the next layer and are not the
+    starts with staging/, or is exactly devel/<name>/rpm or devel/<name>/deb : the stage builds and the purge of staging, which feed the next layer and are not the
     release channel consumers install from; (b) a step of a composite action whose own `if` is exactly one of the three
     canonical sign gates, when the CALLER gives that action a literal sign of false (or none, the default being false):
     it assembles a tree and pushes nothing. Any expression where a literal is needed is not a proof. A gate may carry
@@ -86,8 +86,11 @@ def literal(v):
 
 
 def staging_literal(v):
-    """True only for a literal path that, normalised, is under staging/ (no .., no //, no expression)"""
+    """True only for a literal path that, normalised, is under staging/ (no .., no //, no expression), or is exactly a
+    devel channel's tree devel/<name>/rpm or devel/<name>/deb (the one rolling devel channel, owner ruling 2026-12-07:
+    like staging it feeds the next merges, never the release channel consumers install from)"""
     t = literal(v)
+    if t and re.fullmatch(r"devel/[a-z0-9-]+/(rpm|deb)", t): return True
     return bool(t) and t.startswith("staging/") and ".." not in t.split("/") and "//" not in t and t == os.path.normpath(t) and t != "staging/"
 
 
