@@ -336,4 +336,15 @@ for s in runs:
     assert "inputs.upstream-url" not in s["run"] and '--upstream-url "$UPSTREAM_URL"' in s["run"], s["run"]
 WIRE
 
+# a host without git (host-n1, 2026-12-07) is named, not a Python traceback; the action's first step says the same
+mkdir -p "$tmp/nogit"; for f in /usr/local/bin/* /usr/bin/* /bin/*; do n=${f##*/}; [ "$n" = git ] || [ -e "$tmp/nogit/$n" ] || ln -s "$f" "$tmp/nogit/$n" 2>/dev/null || true; done
+out=$(PATH="$tmp/nogit" "$chk" main..HEAD 2>&1) && fail "a host without git passed"
+case $out in *"git is not on PATH"*) ;; *) fail "a host without git was not named: $out";; esac
+python3 - "$here" <<'GITSTEP'
+import sys, yaml
+a = yaml.safe_load(open(sys.argv[1] + "/.github/actions/commit-message-check/action.yml"))
+first = a["runs"]["steps"][0]
+assert "for t in git python3" in first["run"] and "command -v" in first["run"], first
+GITSTEP
+
 echo "commit-message-check: ok"
