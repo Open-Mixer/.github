@@ -26,6 +26,8 @@
 #   - a line names the packages of both kinds (run 46179480913, devel-wave-2026-11-27-bc2 line 13 omx-contract: rpm
 #     libomx-domain-devel, deb libomx-domain-dev, libomx-contract-dev deb only): a name only the other kind holds is
 #     named "no <kind> of <name> in the wave" and the line's packages of this kind move; a name on no kind is refused.
+#   - PROMOTE_TO=devel/rolling (the one devel channel) folds two waves into it with the same bytes, signed, and leaves
+#     staging and the waves' trees untouched.
 # Sabotage: promote-wave.sh with its other-bytes refusal taken out lets wave-b through, and this test goes red.
 # Runs as root in a throwaway Fedora (rpm) or Debian (deb) container: the client arm writes /etc.
 #
@@ -336,5 +338,26 @@ sums staging | cmp -s - "$work/staging.before" || fail "the refused line changed
 if PROMOTE_KEEP_STAGING=omx-zz=1.0 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-h "$key" > "$work/hbad.log" 2>&1; then fail "keep-staging omx-zz=1.0, on no kind, was taken: $(cat "$work/hbad.log")"; fi
 sums staging | cmp -s - "$work/staging.before" || fail "the refused keep-staging omx-zz=1.0 changed staging"
 ok "$kind: a line naming both kinds' packages moves this kind's and names the other kind's; a name on no kind is refused"
+
+# ---- the ONE devel channel (owner ruling 2026-12-07): PROMOTE_TO folds wave-a and wave-b, whose omx-lib 3.14.0 staging
+# refuses, into devel/rolling; staging and the waves' trees are untouched, the tree is indexed and signed as a devel tree
+one=$("$actions/publish-rpms/channel-level.sh" devel)
+(cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -q --allow-empty -m before-rolling)
+sums staging devel/wave-a devel/wave-b > "$work/rolling.before"
+for w in wave-a wave-b; do
+    PROMOTE_TO=$one "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" "$w" "$key" > "$work/r.log" 2>&1 || { cat "$work/r.log"; fail "folding $w into $one failed"; }
+    grep -q "^promoted devel/$w/$kind -> $one/$kind: " "$work/r.log" || fail "folding $w does not say where it copied: $(cat "$work/r.log")"
+done
+for f in "${promoted[@]}" "$rec"; do cmp -s "$ch/$one/$kind/$f" "$ch/devel/wave-a/$kind/$f" || fail "$one/$kind/$f is not wave-a's bytes"; done
+cmp -s "$ch/$one/$kind/$clash" "$ch/devel/wave-b/$kind/$clash" || fail "$one/$kind/$clash is not wave-b's bytes"
+sums staging devel/wave-a devel/wave-b | cmp -s - "$work/rolling.before" || fail "folding into $one changed staging or a wave's tree"
+if [ "$kind" = rpm ]; then
+    [ -s "$ch/$one/rpm/fedora/45/noarch/repodata/repomd.xml.asc" ] || fail "$one/rpm's index is not signed"
+    grep -q "devel/${one#devel/}/rpm" "$ch/$one/rpm/openmixer-devel.repo" 2>/dev/null || [ ! -e "$ch/$one/rpm/openmixer-devel.repo" ] || fail "$one/rpm serves a repository file of another tree"
+else
+    grep -qx 'Label: OpenMixer-Devel' "$ch/$one/deb/debian/trixie/InRelease" || fail "$one/deb's index is not signed and labelled OpenMixer-Devel"
+    grep -qx "Filename: ./all/$(basename "${promoted[0]}")" "$ch/$one/deb/debian/trixie/Packages" || fail "$one/deb's index does not list $(basename "${promoted[0]}")"
+fi
+ok "$kind: wave-a and wave-b folded into $one, the same bytes, signed; staging and the waves' trees untouched"
 rm -rf "$work"
 echo "promote-wave $kind: all passed"
