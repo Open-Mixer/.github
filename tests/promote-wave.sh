@@ -226,12 +226,13 @@ cmp -s "$ch/staging/$kind/$two" "$ch/devel/wave-d/$kind/$two" || fail "staging/$
 [ "$(row omx-two 1.0)" = full ] || fail "staging's cells.tsv lacks the line's row: $(cat "$ch/staging/$kind/cells.tsv")"
 [ -z "$(row omx-lib 3.16.0)" ] || fail "staging's cells.tsv took another line's row: $(cat "$ch/staging/$kind/cells.tsv")"
 indexed "$(basename "$two")" || fail "staging's index does not list the line's $(basename "$two")"
-grep -q "^promoted devel/wave-d/$kind (omx-two) -> staging/$kind: 2 file(s) copied" "$work/d.log" || fail "the line's promotion does not say what it copied: $(cat "$work/d.log")"
+# the package, its build record built/omx-two/1.0.commit and the build number's 1.0-1.commit (record-built.sh)
+grep -q "^promoted devel/wave-d/$kind (omx-two) -> staging/$kind: 3 file(s) copied" "$work/d.log" || fail "the line's promotion does not say what it copied: $(cat "$work/d.log")"
 sums "staging/$kind/$two" > "$work/two.sum"
 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-d "$key" > "$work/d2.log" 2>&1 || { cat "$work/d2.log"; fail "the whole of wave-d after its line failed"; }
 cmp -s "$ch/staging/$kind/$lib16" "$ch/devel/wave-d/$kind/$lib16" || fail "the whole wave did not bring $lib16"
 sums "staging/$kind/$two" | cmp -s - "$work/two.sum" || fail "the whole wave changed the line's promoted $two"
-grep -q ": 1 file(s) copied, 2 already there" "$work/d2.log" || fail "the whole wave after its line does not keep the line's files: $(cat "$work/d2.log")"
+grep -q ": 1 file(s) copied, 3 already there" "$work/d2.log" || fail "the whole wave after its line does not keep the line's files: $(cat "$work/d2.log")"
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-d-promoted)
 sums staging > "$work/staging.before"
 if PROMOTE_PACKAGES=omx-none "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-d "$key" > "$work/none.log" 2>&1; then fail "a line naming no package of the wave was promoted green"; fi

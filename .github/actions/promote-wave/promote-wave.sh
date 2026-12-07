@@ -292,7 +292,9 @@ fi
 for u in ${uses[@]+"${uses[@]}"}; do
     mkdir -p "$(dirname "$dst/$u")"
     touch "$dst/$u"
-    awk 'FNR == NR { h[$0] = 1; next } !($0 in h) && $0 != ""' "$dst/$u" "$src/$u" >> "$dst/$u"
+    # grep, not awk's FNR == NR: an empty target file would make the wave's lines read as the target's
+    { grep -vxF -f "$dst/$u" "$src/$u" || true; } | grep -v '^$' > "$work/use-new" || true
+    cat "$work/use-new" >> "$dst/$u"
 done
 
 # every promoted file is the wave's, byte for byte, at its path
