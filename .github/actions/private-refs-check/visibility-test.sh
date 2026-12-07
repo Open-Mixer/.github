@@ -70,6 +70,13 @@ run 2 "the lookup answers no JSON: refused by name"          'REFUSED.*Open-Mixe
 run 2 "the answer is not an object: refused by name"         'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='["private"]' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "an unknown visibility: refused by name"               'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"visibility":"secret","topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "no visibility: refused by name"                       'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+# FORGEJO'S ANSWER (a run on a Forgejo runner, GITHUB_API_URL = the forge's API): no `visibility` field, a `private` boolean
+# (and `internal`); the topics as GitHub's. Read the same way, never refused for its shape, never a pass for it either.
+run 0 "forge: private with stays-private: green, skip line"  "$skip" -- $T ANSWER='{"private":true,"internal":false,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 1 "forge: private without the topic is checked: red"     '' -- $T ANSWER='{"private":true,"internal":false,"topics":["audio"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 1 "forge: public with stays-private is still checked: red" '' -- $T ANSWER='{"private":false,"internal":false,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 1 "forge: internal is checked: red"                      '' -- $T ANSWER='{"private":false,"internal":true,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 2 "forge: private that is no boolean: refused by name"   'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"private":"yes","topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "topics not a list: refused by name"                   'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"visibility":"private","topics":null}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "no --repo and no CI repository: refused by name"      'REFUSED.*--repo' -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad"
 run 2 "--repo without a value: refused by name"              'REFUSED.*--repo' -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad" --repo
