@@ -96,6 +96,20 @@ def target(ctx):
         if p.returncode != 0: raise SystemExit(f"FAIL: the target step exited {p.returncode}: {p.stdout}{p.stderr}")
         outs = dict(l.split("=", 1) for l in o.read().splitlines() if "=" in l)
     return outs.get("devel-pr", ""), p.stdout + p.stderr
+def devel(ctx):
+    """steps.devel.outputs.channel as add-openmixer's devel step (devel-level.sh) writes it for ctx: the caller's
+    devel-channel, else the ONE devel channel for a run into devel (owner ruling 2026-12-07), else ''."""
+    dv = [s for s in act["runs"]["steps"] if s.get("id") == "devel"]
+    if not dv: return ""
+    c = dict({"github.ref": ""}, **ctx)
+    env = {k: (str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c))) if str(v).startswith("${{") else str(v)
+           for k, v in dv[0].get("env", {}).items()}
+    with tempfile.NamedTemporaryFile("r") as o:
+        env.update(PATH=os.environ["PATH"], GITHUB_ACTION_PATH=act_dir, GITHUB_OUTPUT=o.name)
+        p = subprocess.run(["bash", "-c", dv[0]["run"]], env=env, capture_output=True, text=True)
+        if p.returncode != 0: raise SystemExit(f"FAIL: the devel step exited {p.returncode}: {p.stdout}{p.stderr}")
+        outs = dict(l.split("=", 1) for l in o.read().splitlines() if "=" in l)
+    return outs.get("channel", "")
 # the staging step; the devel step (LEVEL=devel/<wave>, add-openmixer devel-channel) is tests/devel-channel-publish.sh's
 st = [s for s in act["runs"]["steps"] if "add-staging.sh" in s.get("run", "") and "LEVEL=" not in s.get("run", "")]
 if len(st) != 1:
@@ -114,7 +128,8 @@ else:
         ("a pull request into devel asking staging-bootstrap", "pull_request", "devel", "true", "true", "openmixer-release", True, True, True),
         ("a pull request into devel on FreeREAC's channel", "pull_request", "devel", "false", "false", "freereac-release", False, None, None),
         ("a pull request into main", "pull_request", "main", "false", "false", "openmixer-release", False, None, None),
-        ("a push to devel", "push", "", "false", "false", "openmixer-release", False, None, None),
+        # a push to devel reads the ONE devel channel (devel-level.sh), and staging with it, never as a pull request
+        ("a push to devel", "push@refs/heads/devel", "", "false", "false", "openmixer-release", True, False, False),
         ("a staged dispatch", "workflow_dispatch", "", "true", "false", "openmixer-release", True, False, False),
         ("a staged first layer", "workflow_dispatch", "", "true", "true", "openmixer-release", True, False, True),
         # 4. a dispatch of a lane branch: its open pull request's base decides (ref_name is the dispatched branch)
@@ -133,7 +148,9 @@ else:
         ctx = {"github.event_name": event, "github.base_ref": base, "inputs.staging": staging,
                "inputs.staging-bootstrap": boot, "inputs.release-package": pkg, "inputs.devel-channel": "",
                "github.ref_type": ref_type, "github.ref_name": ref}
+        if event == "push": ctx.update({"github.ref": ref, "github.ref_name": ref.rsplit("/", 1)[-1]})
         ctx["steps.target.outputs.devel-pr"], said = target(ctx)
+        ctx["steps.devel.outputs.channel"] = devel(ctx)
         if name.endswith("lookup is refused") and "::warning::" not in said:
             fails.append(f"add-openmixer: {name}: no warning names the failed lookup (said: {said.strip()!r})")
         run = truthy(ev(st["if"], ctx))
