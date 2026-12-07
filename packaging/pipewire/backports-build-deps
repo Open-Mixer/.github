@@ -1,6 +1,8 @@
 # trixie has libcamera 0.5; pipewire 1.6 Build-Depends on libcamera-dev (>= 0.6.0). Only libspa-0.2-libcamera links it.
 libcamera-dev
-# libcamera0.7 from trixie-backports needs libdw1t64 and libelf1t64 0.196 from there, so the -dev packages other build
-# dependencies pull (libgstreamer1.0-dev) come from there too; no pipewire binary links them
+# libcamera0.7 from trixie-backports needs libdw1t64 and libelf1t64 0.196 from there, so they and the -dev packages other
+# build dependencies pull (libgstreamer1.0-dev) come from there too; no pipewire binary links them
+libdw1t64
+libelf1t64
 libdw-dev
 libelf-dev
