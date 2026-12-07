@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: version-sites
+description: Fail when the sites a repository lists in version-sites.txt do not all name one version
+
+# The one reader of a repository's version-sites.txt for CI (the other reader is ops devel-bump.py, which moves every site
+# in a raise). The format is in check.sh. Run after the checkout. The version is the output.
+
+inputs:
+  directory:
+    description: the repository checkout holding version-sites.txt
+    default: .
+outputs:
+  version:
+    description: the version every site names
+    value: ${{ steps.check.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        DIRECTORY: ${{ inputs.directory }}
+      run: |
+        set -euo pipefail
+        v=$(sh "${{ github.action_path }}/check.sh" "$DIRECTORY")
+        echo "version=$v" >> "$GITHUB_OUTPUT"
