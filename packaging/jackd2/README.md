@@ -40,7 +40,8 @@ own (the spec's `%autosetup -p1` applies them all), turns the Release `12%{?dist
 changelog entry. rpm sorts that above Fedora's 1.9.22-12 and below its next build, so a Fedora update moves the pin
 here as a Debian one does. The same workflow builds it for x86_64 and aarch64 with `rpmbuild`, after `spectool` fetches
 Fedora's Source0 and `sha512sum -c sources` checks it against Fedora's own sum, runs `check.sh` in each cell, and
-the same tag publishes the RPMs into `rpm/`.
+a `jackd2-rpm-<version>-<release>` tag publishes the RPMs into `rpm/` (one tag, one kind: a DEB tag publishes the DEBs
+only, so a version already served is never rebuilt with new bytes).
 
 ## Proof
 
