@@ -33,7 +33,7 @@ concurrency:
 jobs:
   commit-message-check:
     name: commit-message-check action
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -126,7 +126,7 @@ jobs:
   # is read (this repository has none, so the list is empty). Its reader is proven by tests/same-pass.sh.
   same-pass-action:
     name: same-pass action reads its list, from the input and from the file
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -145,7 +145,7 @@ jobs:
     # The ff rule as a gate: a pull request cannot merge while openmixer-v1 lacks a commit of main. Only on pull
     # requests into main (the base the rule is about): after a merge to main, v1 is behind until it is fast-forwarded, which is the step the gate forces.
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -157,7 +157,7 @@ jobs:
 
   contract-bootstrap:
     name: Contract bootstrap (${{ matrix.kind }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: ${{ matrix.image }}
@@ -185,7 +185,7 @@ jobs:
 
   key-transition:
     name: Key transition (${{ matrix.kind }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: ${{ matrix.image }}
@@ -282,7 +282,7 @@ jobs:
 
   staging-publish:
     name: Staging channel, publish and purge (${{ matrix.kind }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     container:
       image: ${{ matrix.image }}
@@ -325,7 +325,7 @@ jobs:
 
   staging-bootstrap:
     name: First staged run into a channel with no staging path (${{ matrix.kind }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: ${{ matrix.image }}
@@ -352,7 +352,7 @@ jobs:
 
   testing-source-round-trip:
     name: The Debian testing source hides a staged package while disabled and installs it once enabled
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: debian:trixie
@@ -366,7 +366,7 @@ jobs:
 
   build-devel-real:
     name: a merge to devel builds the real NEVRA (build-rpm.sh -r)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -378,7 +378,7 @@ jobs:
 
   devel-pr-staged-install:
     name: a pull request into devel installs the staged lower package
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -391,7 +391,7 @@ jobs:
 
   staging-installability:
     name: channel-installability judges the real channel alone
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -413,7 +413,7 @@ jobs:
   # is quick (ruling D25); the whole list with full. check-matrix names what it skips.
   plan:
     name: plan the matrix checks
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       images: ${{ steps.matrix.outputs.images }}
@@ -434,7 +434,7 @@ jobs:
     name: language packs (${{ matrix.image }})
     needs: plan
     if: needs.plan.outputs.count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     container:
       image: ${{ matrix.image }}
@@ -457,7 +457,7 @@ jobs:
 
   channel-installability:
     name: channel installability (${{ matrix.arm }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: ${{ matrix.image }}
@@ -487,7 +487,7 @@ jobs:
 
   langpacks-fill:
     name: language packs fill (fixture router)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -509,7 +509,7 @@ jobs:
 
   changelog:
     name: changelog generator from git
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -519,7 +519,7 @@ jobs:
 
   updateinfo:
     name: dnf updateinfo from the packages' changelogs
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -532,7 +532,7 @@ jobs:
 
   build-rpm-same-bytes:
     name: two RPM builds of one commit give the same bytes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: fedora:45
@@ -543,7 +543,7 @@ jobs:
 
   deb-changelog:
     name: apt changelog from the published tree
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     container:
       image: debian:trixie
@@ -557,7 +557,7 @@ jobs:
 
   deb-rerun-layout:
     name: a rerun of a DEB release keeps its packages
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     container:
       image: debian:trixie
@@ -577,7 +577,7 @@ jobs:
 
   pages-live:
     name: the Pages wait reads the deployment status and names a lagging deployment
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -585,7 +585,7 @@ jobs:
 
   mod-host-fork:
     name: mod-host from the fork, then each fix taken out again
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     container:
       image: fedora:45
@@ -596,7 +596,7 @@ jobs:
 
   surge-xt-package:
     name: the Surge XT package, its pin, its install paths and its load check
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -604,7 +604,7 @@ jobs:
 
   jackd2-package:
     name: the jackd2 package, its pins, its patch header and its release workflow
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -612,7 +612,7 @@ jobs:
 
   linuxsampler-package:
     name: the LinuxSampler packages, their pins, the r3593 patch header and their release workflow
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -620,7 +620,7 @@ jobs:
 
   rncbc-v1-package:
     name: the synthv1 and samplv1 packages, their pins, their patch and where they sort
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     container:
       image: fedora:45
@@ -631,7 +631,7 @@ jobs:
 
   mod-host-rpm:
     name: mod-host RPMs from the fork, and where they sort
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     container:
       image: fedora:45
@@ -658,7 +658,7 @@ jobs:
 
   mod-host-deb:
     name: mod-host DEBs from the fork, and where they sort
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -714,7 +714,7 @@ jobs:
   # deps-render reads planted trees only, because this repository declares no floors.
   repo-checks:
     name: deps-render, private-refs-check and spdx-check engines, sabotaged
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4

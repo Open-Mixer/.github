@@ -28,7 +28,7 @@ permissions:
 jobs:
   preflight:
     name: Check the release can publish
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -45,7 +45,7 @@ jobs:
   # full (ruling D25, docs/release-operations.md). The build set, so release-matrix; the whole matrix, written once here; quick.txt cuts it while a wave is quick.
   plan:
     name: Plan the cells
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       cells: ${{ steps.matrix.outputs.cells }}
@@ -117,7 +117,7 @@ jobs:
   proof:
     name: Debian's jackd2 leaks, ours does not, ours without the patch does
     needs: [preflight]
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 60
     container:
       image: debian:trixie
@@ -132,7 +132,7 @@ jobs:
     name: Sign and publish
     needs: [plan, build, proof]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -164,7 +164,7 @@ jobs:
     name: Assemble the unsigned tree, nothing is published
     needs: [plan, build, proof]
     if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie

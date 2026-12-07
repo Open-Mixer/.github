@@ -102,7 +102,7 @@ defaults:
 jobs:
   rpm:
     name: Purge staging/rpm
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     container:
       image: fedora:45
@@ -128,7 +128,7 @@ jobs:
   deb:
     name: Purge staging/deb
     needs: rpm
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     container:
       image: debian:trixie

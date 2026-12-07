@@ -31,7 +31,7 @@ jobs:
   preflight:
     name: Check the release can publish
     if: ${{ false }} # clap-headers ships no Debian package (owner ruling 2026-11-19); every other job needs this one or plan
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +50,7 @@ jobs:
   plan:
     name: Plan the cells
     if: ${{ false }} # clap-headers ships no Debian package (owner ruling 2026-11-19)
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       cells: ${{ steps.matrix.outputs.cells }}
@@ -112,7 +112,7 @@ jobs:
     name: Sign and publish
     needs: [plan, build]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie
@@ -163,7 +163,7 @@ jobs:
     name: Assemble the unsigned tree, nothing is published
     needs: [plan, build]
     if: ${{ !(github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
       image: debian:trixie

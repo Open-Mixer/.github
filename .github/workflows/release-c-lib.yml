@@ -51,7 +51,7 @@ on:
         default: ''
       runner:
         type: string
-        default: ubuntu-latest
+        default: ''
       arm-runner:
         description: the arm jobs' runner (build-rpm.yml, build-deb.yml); arc-openmixer-arm64 for a build that needs pkg.0cs.lan
         type: string

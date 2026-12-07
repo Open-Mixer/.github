@@ -52,7 +52,7 @@ on:
       runner:
         description: runner label (a private repository passes its own runners; a pull request from a fork always runs on GitHub-hosted runners)
         type: string
-        default: ubuntu-24.04
+        default: ''
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ permissions:
 jobs:
   doc-gate:
     name: documentation gate (doxygen baseline, ruff)
-    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner || vars.OMX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
