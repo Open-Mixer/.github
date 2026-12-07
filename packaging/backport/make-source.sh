@@ -14,9 +14,10 @@
 # (<release> is VERSION_CODENAME of /etc/os-release, or SUITE): Debian's upstream tree, debian/ and patches, untouched.
 # packaging/<name>/patches/*.patch are appended to debian/patches/series. packaging/<name>/adjust.sh <dir>, when it
 # exists, makes the one change to Debian's packaging that the stable release needs, and says why in its own header.
-# Then a debian/changelog entry <Debian version>~bpo<N>+1omx1 for <release>-backports goes on top, as Debian's own
-# backports are versioned (<N> is the major of VERSION_ID, or BPO_N). It sorts above the stable release's build and
-# below Debian's next upload.
+# Then a debian/changelog entry <Debian version>~bpo<N>+1omx1 goes on top, versioned as Debian's own backports are (<N>
+# is the major of VERSION_ID, or BPO_N). It sorts above the stable release's build and below Debian's next upload. Its
+# distribution is <release>, not <release>-backports: this is not an upload to Debian's backports archive, and lintian
+# refuses a <release>-backports entry whose version does not end in Debian's own ~bpo<N>+<M>.
 # OMX_BACKPORT_WITHOUT_PATCHES=1 lays out the same source and version without packaging/<name>/patches: the sabotage
 # arm of a package's proof, which must fail again without them.
 set -euo pipefail
@@ -61,7 +62,7 @@ upstream_version=$(cd "$src" && dpkg-parsechangelog -S Version)
 version=$upstream_version~bpo$bpo+1omx1
 entry=$(mktemp)
 {
-    echo "$name ($version) $suite-backports; urgency=medium"
+    echo "$name ($version) $suite; urgency=medium"
     echo
     echo "  * OpenMixer rebuild of Debian's $name $upstream_version for $suite."
     for p in "${applied[@]}"; do echo "  * debian/patches/$p"; done
