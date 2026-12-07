@@ -340,9 +340,10 @@ files. The devel build is the real package at its real version, never a pre-rele
   grammar) and a bare test in an `if:`, naming file, job and expression (.github#299). The read is found in any case and
   by index too (`needs['rpm']['outputs']['skipped']`). Only the single quoted comparison, `!= 'true'` or `== 'true'`, is
   taken; everything else (`== 'false'`, `fromJSON(...)`, `'TRUE'`) is refused by design, even where it would work.
-- **The missing bump is red on the pull request first.** `devel-bump-check` judges a pull request into devel the same
-  way: when its head version is published, in the channel root or staging, every path changed since the recorded
-  build that can change a package is refused, named with the served file; with no record, the pull request's own
+- **The pull request REPORTS a missing raise; it never refuses one.** A merge never raises the version: the one raise
+  is at publish, by one script (owner 2026-12-05). `devel-bump-check` judges a pull request into devel as the merge is
+  judged: when its head version is published, in the channel root or staging, every path changed since the recorded
+  build that can change a package is reported as `::warning::`, named with the served file, and the step passes; with no record, the pull request's own
   change (`merge-base(base, head)..head`) is judged the same way, exempt paths alone passing with a notice. Which paths change a package has one definition, `package-paths.sh` (the `package-paths` action):
   everything but `.github/**`. README.md and `docs/` are NOT exempt: packages ship them (`%doc README.md` in
   omx-contract and omx-dsp). A repository adds globs through `bump-exempt` only for paths it shows its packages do not

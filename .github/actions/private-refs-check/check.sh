@@ -33,7 +33,8 @@
 # GITHUB_TOKEN, so a runner needs no gh and no jq. private with stays-private: skipped, with a line naming the
 # repository. Any other answer, public, internal or private, with the topic or without it: checked, since a topic never
 # exempts a public repository. No token, an unknown visibility, topics that are not a list, an answer that is not that
-# JSON, or a lookup that fails: REFUSED, exit 2, never a silent skip. The target is --repo OWNER/REPO (any position),
+# JSON, or a lookup that fails: REFUSED, exit 2, never a silent skip. A Forgejo answer (a run on a Forgejo runner, its API in
+# GITHUB_API_URL) has no visibility field but a boolean `private` (and `internal`): read as the same three words. The target is --repo OWNER/REPO (any position),
 # else GITHUB_REPOSITORY, else, for the tree, range and --applies modes, the GitHub origin of the repository read.
 # Outside CI, with no GITHUB_API_URL given, a HOST CACHE entry answers the lookup instead (no token, no REST call):
 # <PRIVATE_REFS_META, default ~/.cache/omx/repo-meta>/repos/OWNER/REPO in the lookup's own JSON shape, younger than
@@ -217,6 +218,8 @@ except ValueError:
 if not isinstance(d, dict):
     no("GitHub answered no object")
 v, t = d.get("visibility"), d.get("topics")
+if v is None and isinstance(d.get("private"), bool):  # Forgejo (a run on a Forgejo runner): booleans, no visibility field
+    v = "private" if d["private"] else ("internal" if d.get("internal") is True else "public")
 if v not in ("public", "internal", "private"):
     no("GitHub gave no known visibility (%r)" % (v,))
 if not isinstance(t, list) or not all(isinstance(x, str) for x in t):

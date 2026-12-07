@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: binary-names
+description: The binary DEBs a build must produce, read from the checked-out debian/control, per architecture (.github#421)
+inputs:
+  names:
+    description: "binary-names of the caller: an explicit list, space separated names or globs, wins on every architecture. Empty: debian/control's Package: stanzas"
+    default: ''
+  control:
+    description: the control file, relative to the workspace
+    default: debian/control
+  arches:
+    description: "the caller's architectures, a JSON array; every deb architecture of release-matrix's full.txt is added, the cells a merge to devel builds"
+    default: '[]'
+outputs:
+  all:
+    description: every binary of the run's architectures once, space separated, in control order
+    value: ${{ steps.names.outputs.all }}
+  by-arch:
+    description: 'a JSON object, architecture -> its space-separated binaries: {"amd64": "a b", "arm64": "a c"}'
+    value: ${{ steps.names.outputs.by-arch }}
+runs:
+  using: composite
+  steps:
+    - id: names
+      shell: bash
+      env:
+        NAMES: ${{ inputs.names }}
+        CONTROL: ${{ inputs.control }}
+        ARCHES: ${{ inputs.arches }}
+      run: |
+        set -o pipefail
+        full=$(awk '$1 == "deb" {print $3}' "$GITHUB_ACTION_PATH/../release-matrix/full.txt")
+        arches=$(python3 -I -c 'import json, sys; print(json.dumps(json.loads(sys.argv[1] or "[]") + sys.argv[2].split()))' "$ARCHES" "$full")
+        python3 -I "$GITHUB_ACTION_PATH/names.py" --control "$CONTROL" --arches "$arches" --names "$NAMES" | tee -a "$GITHUB_OUTPUT"

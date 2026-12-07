@@ -50,6 +50,7 @@ jobs:
       - run: tests/candidate-install-check.sh
       - run: tests/fedora-workflow-check.sh
       - run: tests/devel-base-check.sh
+      - run: tests/one-devel-channel.sh
       - run: tests/jobs.sh
       - run: tests/preamble-actions.sh
       - run: tests/channel-keep-list.sh
@@ -87,6 +88,7 @@ jobs:
       - run: tests/staged-cells.sh
       - run: tests/check-matrix.sh
       - run: tests/build-deb-install-cells.sh
+      - run: tests/binary-names.sh
       - run: tests/no-hardcoded-cells.sh
       - run: tests/release-package-cells.sh
       - run: tests/promote-staged.sh

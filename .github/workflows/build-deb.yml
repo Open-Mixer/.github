@@ -98,7 +98,7 @@ on:
       channel-level:
         type: string
         default: ''
-        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel with none takes the calling repository''s variable OMX_DEVEL_CHANNEL (the coordinator''s wave tool sets it for a wave''s line); with that unset it builds and publishes nothing (build once: staging is filled by promote-wave alone). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
+        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel, and a pull request into devel, with none take the ONE devel channel devel/rolling (owner ruling 2026-12-07; the calling repository''s OMX_DEVEL_CHANNEL overrides it while a wave tool still sets one). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
       candidate:
         type: string
         default: ''
@@ -266,13 +266,42 @@ jobs:
       # read, empty for every other run; the install check requires it, with the build record naming the candidate
       candidate-version: ${{ inputs.candidate != '' && steps.devel.outputs.version || '' }}
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
-      # green with a notice (release-preflight); the pull request into devel is where the missing bump is red
+      # green with a notice (release-preflight); the pull request into devel only reports it (devel-bump-check)
       skip: ${{ steps.preflight.outputs.skip }}
       # devel/<wave> when this run reads and publishes a wave's devel channel, empty otherwise (the level step)
       devel-channel: ${{ steps.level.outputs.devel }}
       # the base waves read below devel-channel and above staging, space-separated devel/<wave>, empty otherwise (the level step)
       devel-base: ${{ steps.level.outputs.base }}
+      # the binaries the build must produce (the names step): every one once, and per architecture as a JSON object
+      binary-names: ${{ steps.names.outputs.all }}
+      binary-names-by-arch: ${{ steps.names.outputs.by-arch }}
     steps:
+      # git history is the changelog: nothing here reads a CHANGELOG.md
+      - uses: actions/checkout@v4
+        if: ${{ !inputs.bootstrap-only }}
+        with:
+          repository: ${{ inputs.source-repository || github.repository }}
+          ref: ${{ inputs.source-ref && format('refs/tags/{0}', inputs.source-ref) || '' }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: ${{ inputs.source-repository == '' }}
+
+      - name: Check the checkout is the verified commit
+        if: inputs.source-sha != '' && !inputs.bootstrap-only
+        env:
+          WANT: ${{ inputs.source-sha }}
+        run: |
+          got=$(git -c safe.directory="$PWD" rev-parse HEAD)
+          [ "$got" = "$WANT" ] || { echo "::error::the checkout is $got but the verified tag resolved to $WANT"; exit 1; }
+
+      # the binaries the build must produce, every reader's one list: debian/control's Package: stanzas per architecture,
+      # or binary-names when the caller passes it; a bootstrap-only release checks out nothing and names its one package
+      - id: names
+        uses: Open-Mixer/.github/.github/actions/binary-names@openmixer-v1
+        with:
+          names: ${{ inputs.binary-names || (inputs.bootstrap-only && inputs.package-name || '') }}
+          arches: ${{ inputs.arch-matrix }}
+
       # the cells this run builds and checks: the quick set or the full matrix (docs/release-operations.md)
       - id: matrix
         uses: Open-Mixer/.github/.github/actions/release-matrix@openmixer-v1
@@ -289,7 +318,7 @@ jobs:
           every-cell: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
           # a catch-up builds only the cells the version of the tag lacks in the channel
           catch-up: ${{ inputs.catch-up }}
-          names: ${{ inputs.binary-names || inputs.package-name }}
+          names: ${{ steps.names.outputs.all }}
           channel: ${{ inputs.target-repo }}
           token: ${{ secrets.PAGES_TOKEN }}
 
@@ -316,9 +345,12 @@ jobs:
       - name: The channel level of a staged run
         id: level
         env:
-          # a pull request into devel reads the wave's channel exactly as the merge's push does (.github#329): the
-          # repository's OMX_DEVEL_CHANNEL is set by devel-chain.sh before the line's merge; a pull request into main never
-          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && vars.OMX_DEVEL_CHANNEL || '' }}
+          # a pull request into devel reads the devel channel exactly as the merge's push does (.github#329); a pull request
+          # into main never.
+          # ONE rolling devel channel (owner ruling 2026-12-07): a merge to devel publishes into devel/rolling and a pull
+          # request into devel reads it (channel-level.sh devel, ONE-DEVEL-MARK); the repository's OMX_DEVEL_CHANNEL, while
+          # a wave tool still sets one, is honoured until the variables are cleared, then nothing chooses a channel
+          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && (vars.OMX_DEVEL_CHANNEL || 'devel/rolling') || '' }}
           STAGED: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           STAGING: ${{ inputs.staging }}
           DEVEL_PR: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' }}
@@ -328,7 +360,8 @@ jobs:
           # DC_BASE_CHANNEL sets the repository's OMX_DEVEL_BASE beside OMX_DEVEL_CHANNEL): read only where the wave is
           # and where a caller names the repository's own wave as its channel-level (a staging dry run of a wave line's
           # dispatched ci.yml: its base waves are what that wave's merge will read)
-          BASE: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL)) && vars.OMX_DEVEL_BASE || '' }}
+          # the one devel channel has no base: a base is read only beside a wave's channel a variable still names
+          BASE: ${{ (vars.OMX_DEVEL_CHANNEL != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL))) && vars.OMX_DEVEL_BASE || '' }}
         run: |
           no() { echo "::error::$*"; exit 1; }
           # a candidate (the one-base spec, section 3): a staged run into a wave's devel channel, at exactly the head it names
@@ -387,24 +420,6 @@ jobs:
         run: |
           case $STAGE in all|build|publish) ;; *) echo "::error::stage is all, build or publish, not '$STAGE'"; exit 1 ;; esac
 
-      # git history is the changelog: nothing here reads a CHANGELOG.md
-      - uses: actions/checkout@v4
-        if: ${{ !inputs.bootstrap-only }}
-        with:
-          repository: ${{ inputs.source-repository || github.repository }}
-          ref: ${{ inputs.source-ref && format('refs/tags/{0}', inputs.source-ref) || '' }}
-          fetch-depth: 0
-          fetch-tags: true
-          persist-credentials: ${{ inputs.source-repository == '' }}
-
-      - name: Check the checkout is the verified commit
-        if: inputs.source-sha != '' && !inputs.bootstrap-only
-        env:
-          WANT: ${{ inputs.source-sha }}
-        run: |
-          got=$(git -c safe.directory="$PWD" rev-parse HEAD)
-          [ "$got" = "$WANT" ] || { echo "::error::the checkout is $got but the verified tag resolved to $WANT"; exit 1; }
-
       # a merge to devel publishes the real package, built once: the version it carries must be published nowhere yet,
       # neither in the channel root nor in staging; a staged dispatch snapshots it, and a version published as a real build
       # is no longer snapshotted (.github#289)
@@ -416,9 +431,10 @@ jobs:
         with:
           kind: deb
 
-      # a pull request into devel that changes a package while its version is published already is refused by name: its
-      # merge would publish nothing. The public channel is read with the run's own token (.github#289)
-      - name: A pull request into devel that changes a package carries its version bump
+      # a pull request into devel that changes a package while its version is published already is REPORTED by name, never
+      # refused: a merge never raises the version, the one raise is at publish (owner 2026-12-05). The public channel is
+      # read with the run's own token (.github#289)
+      - name: A pull request into devel that changes a published package is reported
         if: (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')
         uses: Open-Mixer/.github/.github/actions/devel-bump-check@openmixer-v1
         with:
@@ -427,7 +443,7 @@ jobs:
           name: ${{ inputs.package-name }}
           # with no build record, the pull request's own change is judged: merge-base(base, head)..head
           base: ${{ github.event.pull_request.base.sha }}
-          packages: ${{ inputs.binary-names || inputs.package-name }}
+          packages: ${{ steps.names.outputs.all }}
           releases: ${{ steps.matrix.outputs.releases }}
           exempt: ${{ inputs.bump-exempt }}
           target: ${{ inputs.target-repo }}
@@ -443,7 +459,7 @@ jobs:
           require-tag: ${{ !(inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           tag: ${{ inputs.source-ref }}
           target: ${{ inputs.target-repo }}
-          packages: ${{ inputs.binary-names || inputs.package-name }}
+          packages: ${{ steps.names.outputs.all }}
           republish: ${{ inputs.republish }}
           catch-up: ${{ inputs.catch-up }}
           kind: deb
@@ -585,13 +601,13 @@ jobs:
       - name: Refuse an empty build, and one of another architecture
         env:
           ARCH: ${{ matrix.arch }}
-          NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          BINARIES: ${{ fromJSON(needs.preflight.outputs.binary-names-by-arch)[matrix.arch] }}
         run: |
           find debs -name '*.deb' | sort | tee built.txt
           test -s built.txt || { echo "::error::no DEB was produced"; exit 1; }
-          # the binaries are named after the source package unless binary-names says otherwise
-          for bin in ${BINARIES:-$NAME}; do
+          # the binaries debian/control declares for this architecture, or binary-names (the preflight's names step)
+          [ -n "$BINARIES" ] || { echo "::error::the preflight named no binary for $ARCH"; exit 1; }
+          for bin in $BINARIES; do
             bins=$(find debs \( -name "${bin}_*_$ARCH.deb" -o -name "${bin}_*_all.deb" \) | wc -l)
             [ "$bins" -gt 0 ] || { echo "::error::no $bin DEB for $ARCH"; exit 1; }
           done
@@ -910,14 +926,15 @@ jobs:
         if: ${{ !(inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
         env:
           TAG: ${{ inputs.source-ref || github.ref_name }}
-          NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          ARCH: ${{ matrix.arch }}
+          BINARIES: ${{ fromJSON(needs.preflight.outputs.binary-names-by-arch)[matrix.arch] }}
           URL: ${{ inputs.base-url }}/deb
           SUITE: ${{ matrix.suite }}
         run: |
           set -o pipefail
           ver=${TAG#v}
-          for bin in ${BINARIES:-$NAME}; do
+          [ -n "$BINARIES" ] || { echo "::error::the preflight named no binary for $ARCH"; exit 1; }
+          for bin in $BINARIES; do
             ok=
             for try in $(seq 1 20); do
               apt-get update -qq || true
@@ -936,7 +953,8 @@ jobs:
         if: (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel'))
         env:
           NAME: ${{ inputs.package-name }}
-          BINARIES: ${{ inputs.binary-names }}
+          ARCH: ${{ matrix.arch }}
+          BINARIES: ${{ fromJSON(needs.preflight.outputs.binary-names-by-arch)[matrix.arch] }}
           URL: ${{ inputs.base-url }}/${{ needs.preflight.outputs.devel-channel || 'staging' }}/deb
           SUITE: ${{ matrix.suite }}
           DEVEL_VERSION: ${{ needs.preflight.outputs.devel-version }}
@@ -954,7 +972,8 @@ jobs:
             [ -n "$CANDIDATE_VERSION" ] || { echo "::error::the candidate $CANDIDATE has no version: the preflight read none from its tree"; exit 1; }
             real=$CANDIDATE_VERSION what="the candidate $CANDIDATE built"
           fi
-          for bin in ${BINARIES:-$NAME}; do
+          [ -n "$BINARIES" ] || { echo "::error::the preflight named no binary for $ARCH"; exit 1; }
+          for bin in $BINARIES; do
             ok=
             for try in $(seq 1 20); do
               apt-get update -qq || true

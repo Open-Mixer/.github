@@ -163,7 +163,10 @@ def render(shared, kind, with_eval, run):
     if len(step) != 1:
         raise NotMeasured(f"build-{kind}.yml: no single release-matrix step in its preflight")
     ctx = {"inputs": inputs, "github": github(run)}
-    w = {k: text(ev(v, ctx)) for k, v in step[0]["with"].items()}
+    # only the inputs that choose the cells: names (a catch-up's packages) reads an earlier step's output, and a catch-up is
+    # never what this measures (CATCH_UP false below)
+    used = ("matrix", "staged", "source-ref", "releases", "arches")
+    w = {k: text(ev(v, ctx)) for k, v in step[0]["with"].items() if k in used}
     event, ref_type, branch, _ = RUNS[run]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "KIND": kind, "MATRIX": w.get("matrix", ""),
            "WAVE": "", "STAGED": w.get("staged", "false"), "SOURCE_REF": w.get("source-ref", ""),
