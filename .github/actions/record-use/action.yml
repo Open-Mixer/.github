@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: record-use
+description: >-
+  Record one USE of a published version in the channel tree (record-use.sh), the one writer of used/: a consumer's
+  build that installed it, a promotion set that named it, or a fleet host that installed it. A use that cannot be
+  recorded is red by name and stops the job (docs/release-operations.md, "Republishing a version"):
+  an unrecorded use is the hole the USE records close, so this step is never continue-on-error.
+
+inputs:
+  publish-token:
+    description: token with contents write on the channel repository (the PAGES_TOKEN secret)
+    required: true
+  site-gpg-key:
+    description: the SITE_GPG_KEY organisation secret, armored; the channel commit is signed with it
+    required: true
+  channel:
+    description: the channel repository
+    default: Open-Mixer/open-mixer.github.io
+  level:
+    description: "the level the use was made from: '' (the channel root, production), staging, or devel/rolling"
+    default: ''
+  kind:
+    description: rpm or deb
+    required: true
+  name:
+    description: the package-name key, as built/ records it
+    required: true
+  version:
+    description: the version used (no release, no revision)
+    required: true
+  use:
+    description: build, promote or install
+    required: true
+  who:
+    description: "<repo>@<sha> (build), wave:<W> or catch-up (promote), host:<name> (install)"
+    required: true
+  exact:
+    description: the NEVRA (deb <package>_<version>_<arch>) the use took
+    required: true
+  evidence:
+    description: the run URL, the proof record's path or the report's time
+    default: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+runs:
+  using: composite
+  steps:
+    - id: tree
+      shell: bash
+      env:
+        LEVEL: ${{ inputs.level }}
+        KIND: ${{ inputs.kind }}
+      run: |
+        set -euo pipefail
+        case $KIND in rpm | deb) ;; *) echo "::error::USE not recorded: kind is rpm or deb, not '$KIND'"; exit 1 ;; esac
+        if [ -z "$LEVEL" ]; then t=$KIND; else t=$("$GITHUB_ACTION_PATH/../publish-rpms/channel-level.sh" tree "$KIND" "$LEVEL") || { echo "::error::USE not recorded: level '$LEVEL' is no channel level"; exit 1; }; fi
+        echo "tree=$t" >> "$GITHUB_OUTPUT"
+    - uses: Open-Mixer/.github/.github/actions/channel-pull@openmixer-v1
+      with:
+        publish-token: ${{ inputs.publish-token }}
+        channel: ${{ inputs.channel }}
+        strip: none
+    - id: record
+      shell: bash
+      env:
+        TREE: ${{ steps.tree.outputs.tree }}
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        USE: ${{ inputs.use }}
+        WHO: ${{ inputs.who }}
+        EXACT: ${{ inputs.exact }}
+        EVIDENCE: ${{ inputs.evidence }}
+      run: |
+        set -euo pipefail
+        when=$(date -u +%Y-%m-%dT%H:%MZ)
+        echo "when=$when" >> "$GITHUB_OUTPUT"
+        # the same record, written again on the new tip if the push loses a race (channel-push rebuild), quoted once here
+        printf 'RECORD_WHEN=%q %q %q %q %q %q %q %q %q\n' "$when" "$GITHUB_ACTION_PATH/record-use.sh" "build/channel/$TREE" \
+          "$NAME" "$VERSION" "$USE" "$WHO" "$EXACT" "$EVIDENCE" > "$RUNNER_TEMP/record-use-again.sh"
+        bash "$RUNNER_TEMP/record-use-again.sh" || { echo "::error::USE not recorded: $WHO $EXACT"; exit 1; }
+    - uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
+      with:
+        publish-token: ${{ inputs.publish-token }}
+        site-gpg-key: ${{ inputs.site-gpg-key }}
+        channel: ${{ inputs.channel }}
+        tag: use ${{ inputs.use }} ${{ inputs.name }} ${{ inputs.version }}
+        what: ${{ steps.tree.outputs.tree }}/used
+        rebuild: bash "${{ runner.temp }}/record-use-again.sh"

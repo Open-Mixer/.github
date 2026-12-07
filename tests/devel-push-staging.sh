@@ -455,8 +455,8 @@ bumprun() { # bumprun <kind> <version> [extra exempt globs] -> status; log in $t
         token=gh-run-token caller-workflow="${CALLER:-}"
     (cd "$g" && RECORD=$base STATE=$t/state PATH=$t/pbin:$PATH bash "$t/bump-$1.sh") > "$t/bump.out" 2>&1
 }
-reported() { # reported <what>: the step passed and its report says the version is raised at publish, not here
-    grep -qF "is raised once, at publish, never in a pull request" "$t/bump.out" || { cat "$t/bump.out"; fail "no publish-raise report: $1"; }
+reported() { # reported <what>: the step passed and its report says its merge publishes the next build number
+    grep -qF "its merge to devel publishes it as the next build number of" "$t/bump.out" || { cat "$t/bump.out"; fail "no next-build report: $1"; }
     grep -q "^::error::" "$t/bump.out" && { cat "$t/bump.out"; fail "a report-only bump check printed an error: $1"; }
     return 0
 }
@@ -479,7 +479,7 @@ bumprun rpm 1.2.0 'docs/** README.md' || { cat "$t/bump.out"; fail "build-rpm.ym
 echo c > "$g/src/a.c"; gitc add -A; gitc commit -q -m code
 bumprun rpm 1.2.0 || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"; }
 reported "build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"
-if ! { grep -qF "::warning::src/a.c changes the package since $base, the build of the served v1.2.0: the version is raised at publish" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
+if ! { grep -qF "::warning::src/a.c changes the package since $base, the build of the served v1.2.0: the next build number publishes it" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
     cat "$t/bump.out"; fail "build-rpm.yml: the bump report does not name the changed path and the served file"
 fi
 grep '::warning::' "$t/bump.out" | grep -q 'ci.yml' && { cat "$t/bump.out"; fail "the bump report names an exempt path"; }
@@ -527,9 +527,9 @@ echo "a pull request into devel changing a package at a published version is ref
 rb=$root/.github/actions/publish-rpms/record-built.sh
 cat > "$t/pbin/rpm" <<'STUB'
 #!/bin/bash
-# rpm -qp --qf '%{VERSION}\n' <file> (record-built.sh), or the four fields below: read from the file name
+# rpm -qp --qf '%{VERSION} %{RELEASE}\n' <file> (record-built.sh), or the four fields below: read from the file name
 f=${*: -1}; b=${f##*/}
-case "$*" in *SOURCEPACKAGE*) ;; *) n=${b%-*-*}; v=${b#"$n"-}; echo "${v%%-*}"; exit 0 ;; esac
+case "$*" in *SOURCEPACKAGE*) ;; *RELEASE*) n=${b%-*-*}; v=${b#"$n"-}; r=${v#*-}; echo "${v%%-*} ${r%.*.rpm}"; exit 0 ;; *) n=${b%-*-*}; v=${b#"$n"-}; echo "${v%%-*}"; exit 0 ;; esac
 case $b in *.src.rpm) n=${b%-*-*}; v=${b#"$n"-}; printf '1|%s|%s|(none)\n' "$n" "${v%%-*}" ;;
   *) n=${b%-*-*}; v=${b#"$n"-}; printf '0|%s|%s|%s-%s.src.rpm\n' "$n" "${v%%-*}" "$n" "${v%.*.rpm}" ;; esac
 STUB
@@ -547,7 +547,7 @@ PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" "$A" omx-a x/omx-a-1.2.0-1.fc45.src.rpm 
 PATH=$t/pbin:$PATH bash "$rb" "$rt/deb" "$A" omx-a x/trixie/libomx-a0_1.2.0-1_amd64.deb > "$rt/log" 2>&1 || { cat "$rt/log"; fail "record-built.sh refused a first deb record"; }
 [ "$(cat "$rt/deb/built/omx-a/1.2.0.commit" 2>/dev/null)" = "$A" ] || fail "record-built.sh did not record the source omx-a 1.2.0, revision dropped (deb)"
 PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" "${A/0123/9999}" omx-a x/omx-a-1.2.0-1.fc45.src.rpm > "$rt/log" 2>&1 && fail "record-built.sh replaced the record of another commit"
-grep -q 'refused built/omx-a/1.2.0.commit' "$rt/log" || { cat "$rt/log"; fail "record-built.sh's refusal does not name the record"; }
+grep -q 'refused built/omx-a/1.2.0-1.commit: build 1 of 1.2.0' "$rt/log" || { cat "$rt/log"; fail "record-built.sh's refusal does not name the record of the build number"; }
 PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" 0123abc omx-a x/omx-a-1.2.0-1.fc45.src.rpm > "$rt/log" 2>&1 && fail "record-built.sh took a short commit"
 python3 -I - "$root" <<'PY2' || fail "the staging publish of a merge to devel does not record its commit"
 import sys, yaml
