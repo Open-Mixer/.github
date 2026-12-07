@@ -602,13 +602,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: tests/surge-xt-package.sh
 
-  jackd2-package:
-    name: the jackd2 package, its pins, its patch header and its release workflow
+  debian-backport-package:
+    name: the Debian backports (jackd2, pipewire), their pins, the patch header and their release workflow
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: tests/jackd2-package.sh
+      - run: tests/debian-backport-package.sh
 
   linuxsampler-package:
     name: the LinuxSampler packages, their pins, the r3593 patch header and their release workflow

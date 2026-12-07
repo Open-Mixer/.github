@@ -1,22 +1,29 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
-name: jackd2 DEBs
+name: Debian backport DEBs
 
-# Builds Debian's own jackd2 (jackd2, libjack-jackd2-0, libjack-jackd2-dev, jackd2-firewire) with the jack2 metadata fix
-# (jackaudio/jack2#988) as one more quilt patch, from the Debian packaging commit of the jackd2-<release> line of
-# .github/pins.txt (packaging/jackd2/make-source.sh), for trixie on both architectures; proves in each cell
-# that the installed jackd2 releases what dead clients leave (packaging/jackd2/check.sh); and publishes it into deb/
-# of the Pages repository. Released by a tag, once per change: a published version is never rebuilt with new bytes.
-# packaging/jackd2/README.md says when it goes away.
+# Builds one of our Debian backports (packaging/backport: Debian testing's own source package at the commit of the
+# <name>-<release> line of .github/pins.txt, rebuilt for the stable release as <version>~bpo<N>+1omx1 with only our
+# patches; owner ruling 2026-12-07) for trixie on both architectures; proves in each cell that the installed package
+# does what it is carried for (packaging/<name>/check.sh, with the packages packaging/<name>/check-deps names); runs the
+# package's proof (tests/<name>-backport.sh); and publishes it into deb/ of the Pages repository. Released by a tag,
+# once per change: a published version is never rebuilt with new bytes. packaging/<name>/README.md says when it goes
+# away. The packages: jackd2 (the jack2 metadata fix) and pipewire (the jack_client_close fix trixie's 1.4.2 lacks).
 #
-# A push of a tag `jackd2-*` publishes; a run by hand is a dry run: it builds and assembles an unsigned tree as an
-# artifact and signs and pushes nothing (docs/release-operations.md, "Publish only by tagging").
+# A push of a tag `<name>-*` publishes <name>; a run by hand is a dry run of the package it names: it builds and
+# assembles an unsigned tree as an artifact and signs and pushes nothing (docs/release-operations.md, "Publish only by
+# tagging").
 
 on:
   push:
-    tags: ['jackd2-*']
+    tags: ['jackd2-*', 'pipewire-*']
   workflow_dispatch:
     inputs:
+      package:
+        description: the backport to build (a directory of packaging/ with a make-source.sh and a <name>-trixie pin)
+        type: choice
+        options: [jackd2, pipewire]
+        default: pipewire
       matrix:
         description: "'quick' builds the quick set alone, 'full' the whole matrix; empty: what the organisation variable OMX_RELEASE_MATRIX says, and the quick set without it (.github/actions/release-matrix/quick.txt)"
         type: string
@@ -48,11 +55,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      package: ${{ steps.package.outputs.package }}
       cells: ${{ steps.matrix.outputs.cells }}
       releases: ${{ steps.matrix.outputs.releases }}
       count: ${{ steps.matrix.outputs.count }}
     steps:
       - uses: actions/checkout@v4
+
+      # the package: the tag's name before its version (pipewire-1.6.12-1 is pipewire), or the dispatch's choice
+      - id: package
+        env:
+          CHOSEN: ${{ inputs.package }}
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          p=${CHOSEN:-${TAG%%-[0-9]*}}
+          [[ $p =~ ^[a-z0-9][a-z0-9.+-]*$ ]] && [ -x "packaging/$p/make-source.sh" ] && grep -q "^$p-trixie " .github/pins.txt \
+            || { echo "::error::'$p' is not a Debian backport here (packaging/$p/make-source.sh and a $p-trixie pin)"; exit 1; }
+          echo "package=$p" >> "$GITHUB_OUTPUT"
 
       - id: matrix
         uses: ./.github/actions/release-matrix
@@ -89,7 +109,7 @@ jobs:
 
       - uses: ./.github/actions/deb-deps
         with:
-          names: jackd2
+          names: ${{ needs.plan.outputs.package }}
 
       - name: Lay the packages out by Debian release
         env:
@@ -97,26 +117,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "out/$SUITE"
-          cp dep-debs/*jack*.deb "out/$SUITE/"
+          cp dep-debs/*.deb "out/$SUITE/"
           ls "out/$SUITE"
 
-      - name: The installed jackd2 releases what dead clients leave
+      - name: The installed package does what it is carried for
+        env:
+          PACKAGE: ${{ needs.plan.outputs.package }}
         run: |
           set -euo pipefail
-          apt-get install -y --no-install-recommends db-util procps
-          packaging/jackd2/check.sh 200
+          read -ra deps < "packaging/$PACKAGE/check-deps"
+          apt-get install -y --no-install-recommends "${deps[@]}"
+          "packaging/$PACKAGE/check.sh"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jackd2-debs-${{ matrix.suite }}-${{ matrix.arch }}
+          name: ${{ needs.plan.outputs.package }}-debs-${{ matrix.suite }}-${{ matrix.arch }}
           path: out
           if-no-files-found: error
           retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}
 
-  # Debian's jackd2 leaks, ours does not, and ours without the patch leaks again (tests/jackd2-metadata.sh)
+  # the package's own proof: jackd2, Debian's leaks, ours does not, ours without the patch leaks again; pipewire,
+  # trixie's 1.4.2 lacks the jack_client_close fix, ours has it and serves JACK clients through pw-jack
   proof:
-    name: Debian's jackd2 leaks, ours does not, ours without the patch does
-    needs: [preflight]
+    name: The backport's proof (tests/<name>-backport.sh)
+    needs: [preflight, plan]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
@@ -126,7 +150,7 @@ jobs:
       - name: Install git for the checkout
         run: apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v4
-      - run: tests/jackd2-metadata.sh
+      - run: tests/${{ needs.plan.outputs.package }}-backport.sh
 
   publish:
     name: Sign and publish
@@ -146,14 +170,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: jackd2-debs-*
+          pattern: ${{ needs.plan.outputs.package }}-debs-*
           merge-multiple: true
           path: collected
 
       - uses: ./.github/actions/publish-debs
         with:
           deb-dir: collected
-          tag: jackd2
+          tag: ${{ needs.plan.outputs.package }}
           sign: 'true'
           gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
           publish-token: ${{ secrets.PAGES_TOKEN }}
@@ -175,14 +199,14 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: jackd2-debs-*
+          pattern: ${{ needs.plan.outputs.package }}-debs-*
           merge-multiple: true
           path: collected
 
       - uses: ./.github/actions/publish-debs
         with:
           deb-dir: collected
-          tag: jackd2
+          tag: ${{ needs.plan.outputs.package }}
           sign: 'false'
           gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
           publish-token: ${{ secrets.PAGES_TOKEN }}
@@ -190,7 +214,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jackd2-unsigned-apt-tree
+          name: ${{ needs.plan.outputs.package }}-unsigned-apt-tree
           path: build/repo/**
           if-no-files-found: error
           retention-days: ${{ (startsWith(github.ref, 'refs/tags/')) && 30 || 2 }}

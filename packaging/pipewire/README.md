@@ -21,9 +21,10 @@ Our patches go in `patches/`, each appended to `debian/patches/series`. There ar
 #5455's, is upstream from 1.6.10.
 
 Debian's own trixie-backports build of 1.6.9 changed nothing in the packaging but the branch and the uploader. 1.6.12
-Build-Depends on `libcamera-dev (>= 0.6.0)`, which trixie has at 0.5, so `backports-build-deps` takes that one package
-from trixie-backports while it builds, as Debian's backports are built; only `libspa-0.2-libcamera` links it, and only
-that package needs trixie-backports to install. wireplumber is not rebuilt: 1.6.12 asks for `wireplumber (>= 0.5.0)` and
+Build-Depends on `libcamera-dev (>= 0.6.0)`, which trixie has at 0.5, so `backports-build-deps` takes it from
+trixie-backports while it builds, as Debian's backports are built, with the `libdw-dev` and `libelf-dev` that
+trixie-backports' libcamera0.7 then needs; each as `<package>/trixie-backports`, so everything else stays trixie's. Only
+`libspa-0.2-libcamera` (and `pipewire-libcamera`) link libcamera, and only they need trixie-backports to install. wireplumber is not rebuilt: 1.6.12 asks for `wireplumber (>= 0.5.0)` and
 trixie has 0.5.8.
 
 The deb-deps action builds every binary package of the source with Debian's own `debian/`. Lintian fails on an error
