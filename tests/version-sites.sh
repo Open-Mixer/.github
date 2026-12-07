@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # The version-sites check: sites that agree print the version; a three-macro header joins; a site at another version, a
 # site with no version and a missing list are each refused by name. Sabotage: the comparison removed from a copy accepts
 # the disagreeing tree, red.
