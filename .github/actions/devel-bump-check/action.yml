@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 name: devel-bump-check
-description: Refuse a pull request into devel that changes a package while its version is published already
+description: Report (never refuse) a pull request into devel that changes a package while its version is published already
 
 # A merge to devel whose version the channel root or staging holds is green and publishes nothing only when nothing since
 # the commit that built it changes a package, and red otherwise (release-preflight, .github#289); the pull request into
-# devel is judged the same way first, here: bump-check.sh beside this file.
+# devel is judged the same way first, here (bump-check.sh beside this file), and only REPORTED: a merge never raises the
+# version, the one raise is at publish, by one script (owner 2026-12-05).
 # The channel is public: its tree is read with the run's own github.token, never PAGES_TOKEN.
 
 inputs:
