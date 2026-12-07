@@ -359,5 +359,26 @@ else
     grep -qx "Filename: ./all/$(basename "${promoted[0]}")" "$ch/$one/deb/debian/trixie/Packages" || fail "$one/deb's index does not list $(basename "${promoted[0]}")"
 fi
 ok "$kind: wave-a and wave-b folded into $one, the same bytes, signed; staging and the waves' trees untouched"
+# ---- USE (republish-unused-version §5): wave-u holds omx-lib 3.13.0, a version the channel root serves and staging does
+# not. With a USE record at production naming it, the promotion into staging is REFUSED, quoting the use, nothing copied;
+# with an unreadable record line, NOT MEASURED, refused; with no record, it is promoted and the wave's own used/ lines go
+# up with the bytes. Red-first: before, promote-wave asked no USE and copied it.
+mk omx-lib 3.13.0 "$work/wave-u" wave-u; pubw wave-u "$work/wave-u"
+mkdir -p "$ch/devel/wave-u/$kind/used/omx-lib"
+printf 'build\t2026-12-07T09:00Z\tOpen-Mixer/omx-x@abc1234\tomx-lib-3.13.0 (devel)\thttps://example.org/run/9\n' > "$ch/devel/wave-u/$kind/used/omx-lib/3.13.0.tsv"
+"$actions/record-use/record-use.sh" "$ch/$kind" omx-lib 3.13.0 install host:box1 "omx-lib-3.13.0" fleet-upgrade > /dev/null
+before=$(sums staging)
+if "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1; then cat "$work/u.log"; fail "a new build of omx-lib 3.13.0, used at production, was promoted into staging"; fi
+grep -qF "is used at production: install host:box1" "$work/u.log" || { cat "$work/u.log"; fail "the USE refusal does not quote the install line"; }
+grep -qF "a used version is frozen" "$work/u.log" || { cat "$work/u.log"; fail "the USE refusal does not say a used version is fixed forward"; }
+[ "$(sums staging)" = "$before" ] || fail "the refused USE promotion changed staging"
+printf 'install\tbroken\n' >> "$ch/$kind/used/omx-lib/3.13.0.tsv"
+if "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1; then fail "a promotion over an unreadable USE record passed"; fi
+grep -qF "NOT MEASURED" "$work/u.log" || { cat "$work/u.log"; fail "an unreadable USE record is not NOT MEASURED"; }
+rm -rf "$ch/$kind/used"
+"$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1 || { cat "$work/u.log"; fail "an unused omx-lib 3.13.0 was refused"; }
+grep -qF "Open-Mixer/omx-x@abc1234" "$ch/staging/$kind/used/omx-lib/3.13.0.tsv" 2>/dev/null || fail "the wave's used/ lines did not go up with its bytes"
+ok "$kind: a used version is refused into staging quoting its use, NOT MEASURED refuses, an unused one is promoted with its used/ lines"
+
 rm -rf "$work"
 echo "promote-wave $kind: all passed"

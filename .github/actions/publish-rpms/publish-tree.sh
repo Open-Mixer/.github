@@ -8,7 +8,7 @@
 #   publish-tree.sh <tree> <rpm dir> [<gpg key id>]     no key id: an unsigned tree, for inspection only
 #
 # A package the tree already holds under the same file name is kept whatever the new build's bytes: a
-# published NEVRA is immutable and a rebuild that wants in bumps its Release. The tree is shared with
+# published NEVRA is immutable and a rebuild that wants in is the next build number (build-number.sh). The tree is shared with
 # other projects, so nothing already in it is ever removed.
 #
 # ONLY WHAT THIS RUN PLACED IS SIGNED. The tree is pulled from the channel, and anyone who can write to the
@@ -51,8 +51,9 @@
 #               architectures release-matrix/matrix.sh says that matrix publishes, and a caller that wants the open wave's
 #               set passes the variable through. With MATRIX_SET, that set is the matrix.
 #   REFUSE_SERVED 'true' (a merge to devel, publish-rpms refuse-served): every package of <rpm dir> whose file name the tree
-#               holds already is refused, each one named, before anything is placed or signed. A merge to devel builds
-#               its version once; a file the channel holds is never kept in place of the new build, nor replaced by it.
+#               holds already is refused, each one named, before anything is placed or signed. A republish is the next
+#               build number (build-number.sh), a new file name; a file the channel holds is never kept in place of the new
+#               build, nor replaced by it, so this refusal is reached only by a wrong build number.
 #   BUILT_COMMIT the full commit a merge to devel built the real package from (publish-rpms built-commit): recorded in
 #               <tree>/built/$BUILT_NAME/<version>.commit by record-built.sh (BUILT_NAME: the caller's package-name, both kinds), which promote-staged reads
 #   NEWEST_ONLY 'true' (staging) keeps one staged build of a version: every other <version>-<release>.git... build of a
@@ -89,16 +90,16 @@ repo_file=${REPO_FILE:-$here/../../../packaging/openmixer-release/openmixer.repo
 
 mapfile -t found < <(find "$src" -name '*.rpm' | sort)
 [ "${#found[@]}" -gt 0 ] || [ "${EMPTY_OK:-}" = true ] || { echo "no rpm under $src" >&2; exit 1; }
-# a merge to devel publishes a version once: a file the channel holds already refuses the run, before anything is judged
+# a build number is published once: a file the channel holds already refuses the run, before anything is judged
 if [ "${REFUSE_SERVED:-}" = true ]; then
     clash=0
     for f in ${found[@]+"${found[@]}"}; do
         while IFS= read -r held; do
-            echo "refused ${held#"$tree"/}: the channel holds it already, and a merge to devel never keeps or replaces a published file (a change is a new version)" >&2
+            echo "refused ${held#"$tree"/}: the channel holds it already: a republish is the next build number, never this name again (a wrong build number: build-number.sh), and a published file is never kept in place of the new build nor replaced by it" >&2
             clash=1
         done < <(find "$tree" -name "$(basename "$f")" 2>/dev/null | sort)
     done
-    [ "$clash" = 0 ] || { echo "a merge to devel over files the channel holds: nothing was placed or signed" >&2; exit 1; }
+    [ "$clash" = 0 ] || { echo "files the channel holds, a wrong build number: nothing was placed or signed" >&2; exit 1; }
 fi
 # a package of one house organisation never goes into the other's channel (.github#224): judged on what this run would
 # place, a file name the tree does not hold yet, never on what it already serves

@@ -16,6 +16,12 @@
 # is first vouched for by the tree script on a scratch copy (an rpm by its signature, a deb by its tree's signed
 # index): a file someone left in a devel tree is never carried into staging's signed index.
 # After the copy every promoted file is compared with its source, byte for byte.
+# USE (docs/release-operations.md, "Republishing a version"): into staging, a package of a version a USE
+# record names at staging or at the channel root (../release-preflight/used.sh) is REFUSED as a set, quoting every use,
+# before anything is copied: a used version is frozen and fixed forward. A record that cannot be read is NOT MEASURED and
+# refuses the same. The wave's used/ lines go up with its bytes (a use at devel is a use of the same bytes), appended to
+# the target's; promoting into the devel channel asks no USE. built/<name>/<version>.commit is the NEWEST build number's
+# commit (record-built.sh): with the wave's <version>-<n>.commit records beside it, it is replaced, never a clash.
 #
 # The environment: SKELETON (Fedora or Debian releases whose staging index must exist), SKELETON_ARCHES (deb),
 # CHANGELOGS_URL (deb: where staging's changelogs/ is served), as publish-rpms and publish-debs set them for staging.
@@ -124,6 +130,7 @@ mkdir -p "$work/empty"
 # Release, cells.tsv, the repository and key files, changelogs) is its own and is made again for staging
 mapfile -t pkgs < <(cd "$src" && find . -type f -name "*.$kind" | sed 's|^\./||' | LC_ALL=C sort)
 mapfile -t recs < <(cd "$src" && { [ ! -d built ] || find built -type f; } | LC_ALL=C sort)
+mapfile -t uses < <(cd "$src" && { [ ! -d used ] || find used -type f -name '*.tsv'; } | LC_ALL=C sort)
 [ "${#pkgs[@]}" -gt 0 ] || {
     for k in ${PROMOTE_PACKAGES:-}; do unselected "$k"; done
     for k in ${PROMOTE_KEEP_STAGING:-}; do unmatched "$k" 0; done
@@ -201,12 +208,42 @@ if [ -n "$key" ]; then
     fi
 fi
 
+# a used version is frozen: a package of a version a USE record names at staging or above refuses the whole set, each
+# use quoted (used.sh), before anything is copied
+if [ "$to" = staging ]; then
+    used=0
+    declare -A asked=()
+    for f in "${pkgs[@]}"; do
+        [ ! -e "$dst/$f" ] || continue
+        while read -r n v; do
+            [ -z "${asked[$n $v]:-}" ] || continue
+            asked[$n $v]=1
+            for lv in "staging:$dst" "production:$channel/$kind"; do
+                [ -d "${lv#*:}" ] || continue
+                rc=0; out=$(LEVEL=${lv%%:*} "$here/../release-preflight/used.sh" "${lv#*:}" "$n" "$v" 2>&1) || rc=$?
+                case $rc in
+                    1) ;;
+                    0) printf '%s\n' "$out" | sed "s|^|refused $f: |" >&2; used=1 ;;
+                    *) printf '%s\n' "$out" >&2; echo "refused $f: whether v$v of $n is used is NOT MEASURED" >&2; used=1 ;;
+                esac
+            done
+        done < <(keys "$src/$f")
+    done
+    [ "$used" = 0 ] || die "a used version is frozen: fix forward with a newer version (a published version is never rebuilt over): nothing was copied"
+fi
+
 # a path staging holds with other bytes refuses the whole promotion; the same bytes are kept
 clash=0 kept=0
 declare -a new=()
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
     if [ -e "$dst/$f" ]; then
         if cmp -s "$src/$f" "$dst/$f"; then kept=$((kept + 1)); continue; fi
+        # the newest build number's pointer moves with a newer build number (record-built.sh), never a clash
+        case $f in
+            built/*/*.commit)
+                b=${f%.commit}
+                if [[ ! ${b##*/} =~ -[0-9]+$ ]] && compgen -G "$src/$b-[0-9]*.commit" > /dev/null; then new+=("$f"); continue; fi ;;
+        esac
         echo "refused $dst_rel/$f: $to holds it with other bytes than $rel/$f, and a promotion never replaces a published file" >&2
         clash=1
     else
@@ -250,6 +287,13 @@ else
     label=OpenMixer-Staging; [ "$to" = staging ] || label=OpenMixer-Devel
     LABEL=$label EMPTY_OK=true "$here/../publish-debs/publish-tree.sh" "$dst" "$work/debs" ${key:+"$key"}
 fi
+
+# the wave's USE records go up with its bytes: every line the target does not hold is appended (record-use.sh's lines)
+for u in ${uses[@]+"${uses[@]}"}; do
+    mkdir -p "$(dirname "$dst/$u")"
+    touch "$dst/$u"
+    awk 'FNR == NR { h[$0] = 1; next } !($0 in h) && $0 != ""' "$dst/$u" "$src/$u" >> "$dst/$u"
+done
 
 # every promoted file is the wave's, byte for byte, at its path
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
