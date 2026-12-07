@@ -28,18 +28,20 @@ tag=
 real=
 sep='~git'
 lint=1
-while getopts C:t:rs:L opt; do
+bnum=
+while getopts C:t:rb:s:L opt; do
     case $opt in
         C) tree=$OPTARG ;;
         t) tag=$OPTARG ;;
         r) real=1 ;;
+        b) bnum=$OPTARG ;;
         s) sep=$OPTARG ;;
         L) lint=0 ;;
         *) exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-mkdir -p "${1:?usage: build-deb.sh [-C <tree>] [-t <release tag> | -r] [-s <separator>] [-L] <output dir>}"
+mkdir -p "${1:?usage: build-deb.sh [-C <tree>] [-t <release tag> | -r] [-b <build number>] [-s <separator>] [-L] <output dir>}"
 [ -z "$tag" ] || [ -z "$real" ] || { echo "-t and -r exclude each other" >&2; exit 2; }
 out=$(readlink -f "$1")
 tree=$(readlink -f "$tree")
@@ -55,7 +57,7 @@ for spec in packaging/*.spec; do
 done
 
 # the changelog the DEBs carry: render-changelog.sh, the one rendering (contract-bootstrap's bootstrap.sh packs it too)
-"$here/render-changelog.sh" -C . ${tag:+-t "$tag"} ${real:+-r} -s "$sep" >/dev/null
+"$here/render-changelog.sh" -C . ${tag:+-t "$tag"} ${real:+-r} ${bnum:+-b "$bnum"} -s "$sep" >/dev/null
 
 apt-get build-dep -y --no-install-recommends ./
 command -v python3 >/dev/null || apt-get install -y --no-install-recommends python3-minimal

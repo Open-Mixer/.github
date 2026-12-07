@@ -29,15 +29,19 @@ echo "::notice::v$version is published already ($served)"
 # values when the head's differs (base-exempt.sh, .github#292)
 judged=${JUDGED:-}
 [ -z "$judged" ] || echo "::notice::$judged: this pull request is judged by the base value; a changed bump-exempt takes effect once it is on devel"
-# REPORT-ONLY (owner 2026-12-05: a merge never raises the version; the one raise is at publish, by one script): a change to
-# a package at a published version is reported as ::warning::, each path named, and the step passes. The merge to devel
-# and the publish still refuse it (release-preflight runs served-change.sh as it stands).
-if out=$("$here/../package-paths/served-change.sh" "$version" "staging/$kind/built/$name/$version.commit" "${BUILT:-}" "${CHANGE_BASE:-}" \
-    "this pull request (merge-base..head)" 2>&1); then
+# REPORT-ONLY (owner 2026-12-05: a merge never raises the version): a change to a package at a published version is
+# reported as ::warning::, each path named, and the step passes. Its merge to devel publishes it as the next build number
+# of the version (served-change.sh exit 4; docs/release-operations.md, "Republishing a version"), and a
+# testing or production publish of it is refused only while a USE record names the version (release-preflight/used.sh).
+rc=0
+out=$("$here/../package-paths/served-change.sh" "$version" "staging/$kind/built/$name/$version.commit" "${BUILT:-}" "${CHANGE_BASE:-}" \
+    "this pull request (merge-base..head)" 2>&1) || rc=$?
+if [ "$rc" = 0 ]; then
     printf '%s\n' "$out"
     exit 0
 fi
-printf '%s\n' "$out" | sed -e 's/^::error::/::warning::/' -e 's/: bump the version$/: the version is raised at publish/'
-echo "::warning::v$version is published already ($served): this change is packaged, and its version is raised once, at publish, never in a pull request"
+[ "$rc" = 4 ] || { printf '%s\n' "$out"; exit "$rc"; }
+printf '%s\n' "$out" | sed -e 's/^::notice::/::warning::/'
+echo "::warning::v$version is published already ($served): this change is packaged, and its merge to devel publishes it as the next build number of v$version"
 [ -z "$judged" ] || echo "::warning::$judged: judged by the base value, so the change above is packaged"
 exit 0
