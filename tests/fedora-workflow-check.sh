@@ -100,6 +100,23 @@ sed 's/sub(\/\^\[\[:space:\]\]\*#\.\*\/, "", l); sub(\/\[\[:space:\]\]#\.\*\/, "
 cmp -s "$chk" "$tmp/sab-comment.sh" && fail "sabotage comment: nothing removed"
 want "sabotaged comment: a commented fedora:44 reads red" 1 "$(plant "$tmp/sab-comment.sh" sabcomment '# was fedora:44')"
 want "comment read by the real script" 0 "$(plant "$chk" realcomment '# was fedora:44')"
+# ONE Node major per repository (omx-dsp#225 @929c5fd^: public-sources installed plain nodejs where every other workflow
+# installed nodejs26, and omx-contract's nodejsNN-bin conflicts with Fedora's own nodejs): two workflows, real lines
+node2() { # script name ci-body release-body -> rc
+  local d=$tmp/$2; mkdir -p "$d/.github/workflows"; printf '%s\n' "$3" > "$d/.github/workflows/ci.yml"
+  printf '%s\n' "$4" > "$d/.github/workflows/public-sources.yml"; local rc=0; "$1" "$d" >/dev/null 2>&1 || rc=$?; echo "$rc"
+}
+n26='        run: dnf install -y --allowerasing nodejs26 nodejs26-bin rpms/omx-dsp-wasm-[0-9]*.noarch.rpm'
+nplain='        run: dnf install -y --setopt=tsflags=nodocs --setopt=install_weak_deps=False make git nodejs python3 dnf5-plugins'
+want "node: plain nodejs beside nodejs26 (omx-dsp#225)" 1 "$(node2 "$chk" nodemix "$n26" "$nplain")"
+want "node: nodejs26 everywhere (the fix)" 0 "$(node2 "$chk" nodefix "$n26" "${nplain/nodejs/nodejs26}")"
+want "node: plain nodejs everywhere is one major" 0 "$(node2 "$chk" nodeplain "$nplain" "$nplain")"
+want "node: an apt nodejs is Debian's, not refused" 0 "$(node2 "$chk" nodeapt "$n26" '        run: apt-get install -y nodejs npm')"
+sed "/# rule:node\$/d" "$chk" > "$tmp/sab-node.sh"; chmod +x "$tmp/sab-node.sh"
+cmp -s "$chk" "$tmp/sab-node.sh" && fail "sabotage node: nothing removed (the rule tag moved)"
+want "sabotaged node: the omx-dsp#225 pair must read green" 0 "$(node2 "$tmp/sab-node.sh" sabnode "$n26" "$nplain")"
+rc=0; "$tmp/sab-node.sh" --self-test >/dev/null 2>&1 || rc=$?
+[ "$rc" != 0 ] || fail "sabotaged node: the script's own self-test stayed green"
 # the shared repository's own workflows are clean at the default
 rc=0; "$chk" "$here" >/dev/null 2>&1 || rc=$?; want "this repository's workflows" 0 "$rc"
-echo "fedora-workflow-check: GREEN (12 arms, allowed list, env wiring, 7 sabotages)"
+echo "fedora-workflow-check: GREEN (12 arms, allowed list, env wiring, one Node major, 8 sabotages)"

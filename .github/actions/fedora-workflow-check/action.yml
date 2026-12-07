@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 name: fedora-workflow-check
-description: Fail when a workflow of the calling repository names a Fedora release that is not in the allowed list
+description: Fail when a workflow of the calling repository names a Fedora release that is not in the allowed list, or installs plain nodejs beside nodejsNN
 
 # The one Fedora workflow guard (it replaces the per-repository tools/test/workflow-fedora-check.sh copies). It reads the
 # CALLING repository's .github/workflows/*.yml, outside comments, and refuses a Fedora release not in allowed-fedora:
