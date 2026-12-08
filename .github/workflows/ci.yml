@@ -145,14 +145,18 @@ jobs:
     name: openmixer-v1 is not behind main
     # The ff rule as a gate: a pull request cannot merge while openmixer-v1 lacks a commit of main. Only on pull
     # requests into main (the base the rule is about): after a merge to main, v1 is behind until it is fast-forwarded, which is the step the gate forces.
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    # The job always runs and the STEPS carry the condition: a required check that is skipped is neither a pass nor a block
+    # (the door demands success, #432 sat refused on a SKIPPED run). Off a pull request into main every step is skipped and
+    # the job reports success: the rule has nothing to judge there.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - env:
+      - if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
           BASE_REF: ${{ github.base_ref }}
         run: .github/scripts/v1-not-behind.sh origin "$BASE_REF" openmixer-v1
 
