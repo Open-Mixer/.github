@@ -57,7 +57,7 @@ sab "the caller's packages before the channel" 's/^      - run: dnf install -y -
 cat > "$t/kept.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("fill", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-for r in ("main", "openmixer-v1", "openmixer-v2", "release/3.1", "settle/12", "wave-verify/n20-0123456789ab", "trunk"):
+for r in ("main", "openmixer-v1", "openmixer-v2", "release/3.1", "settle/12", "wave-verify/n20-0123456789ab", "wave/devel-wave-2026-12-07-n36/mtrain/plugin-qualify/3", "trunk"):
     assert m.kept_ref(r, "trunk"), f"{r} is not refused"
 for r in ("lane/langpacks", "lane/main-fix", "feature", "releases/x", "mainline", "lane/wave-verify"):
     assert not m.kept_ref(r, "trunk"), f"{r} is refused"
@@ -72,6 +72,7 @@ ksab() { # name sed-expr
 ksab "the kept-name check removed" 's/^    return bool(ref) and (ref == default.*/    return False/'
 ksab "the release branches no longer kept" 's/"openmixer-v", "release\/", "settle\/"/"openmixer-v", "settle\/"/'
 ksab "the wave-verify refs no longer kept" 's/, "wave-verify\/"//'
+ksab "the wave/ merge-train refs no longer kept" 's/, "wave\/"//'
 ksab "the default branch no longer kept" 's/ref == default or //'
 grep -q 'kept_ref(env\["GITHUB_HEAD_REF"\]' "$fillpy" || { echo "FAIL fill.py does not apply kept_ref to the push target"; fail=1; }
 # The dispatch check, run for real (its inline script is lifted out of the workflow, the API is a fixture server). %7 ruling
@@ -121,7 +122,7 @@ port=$(cat "$t/port")
 nokept() { grep -q 'kept=true' <<<"$outputs" && return 1; return 0; }
 case_all() { # workflow-file tag
   local w=$1 n=$2 r
-  for r in release/plugin-qualify-0.20.7 settle/12 wave-verify/n20-0123456789ab openmixer-v1 main trunk; do
+  for r in release/plugin-qualify-0.20.7 settle/12 wave-verify/n20-0123456789ab wave/devel-wave-2026-12-07-n36/mtrain/plugin-qualify/3 openmixer-v1 main trunk; do
     dispatch_check "$w" "$r" || continue
     if [ "$rc" = 0 ] && grep -q '^kept=true$' <<<"$outputs" && grep -qF "fill skipped: $r is a kept ref; no strings are filled on a release or wave-verify branch" <<<"$out"; then echo "ok   $n: a dispatch on $r skips cleanly"; else echo "FAIL $n: a dispatch on $r: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
   done
@@ -157,6 +158,7 @@ PY
 }
 ssab "a skip on ANY ref (a lane with a pull request no longer fills)" 's/^          if ref == e\["DEFAULT_BRANCH"\] or ref == "main" or ref.startswith/          if True or ref.startswith/'
 ssab "a wave-verify dispatch that needs an open pull request" 's/, "wave-verify\/"//'
+ssab "a merge-train dispatch that needs an open pull request" 's/, "wave\/"//'
 ssab "a skip that does not say so" 's/fill skipped: /fill: /'
 ssab "a skip that still fails" 's/sys.exit(0)  # kept/sys.exit(1)  # kept/'
 ssab "a push step not guarded by the skip" "s/steps.pr.outputs.kept != 'true'/true/"
