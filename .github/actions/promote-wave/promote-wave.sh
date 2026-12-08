@@ -66,7 +66,8 @@ channel=$(readlink -m "${2:?$usage}")
 wave=${3:?$usage}
 key=${4:-}
 here=$(dirname "$(readlink -f "$0")")
-die() { echo "promote-wave: $*" >&2; exit 1; }
+# a refusal in a run is the run's ::error annotation (three n36 folds showed only "exit code 1"); by hand, plain text
+die() { echo "${GITHUB_ACTIONS:+::error::}promote-wave: $*" >&2; exit 1; }
 case $kind in rpm | deb) ;; *) die "rpm or deb, not '$kind'" ;; esac
 [ -d "$channel" ] || die "no channel at $channel"
 rel=$("$here/../publish-rpms/channel-level.sh" tree "$kind" "devel/$wave") || exit 1

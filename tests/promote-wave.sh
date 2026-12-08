@@ -28,6 +28,7 @@
 #     named "no <kind> of <name> in the wave" and the line's packages of this kind move; a name on no kind is refused.
 #   - PROMOTE_TO=devel/rolling (the one devel channel) folds two waves into it with the same bytes, signed, and leaves
 #     staging and the waves' trees untouched.
+#   - in a run (GITHUB_ACTIONS=true) every refusal is a ::error annotation naming its reason.
 # Sabotage: promote-wave.sh with its other-bytes refusal taken out lets wave-b through, and this test goes red.
 # Runs as root in a throwaway Fedora (rpm) or Debian (deb) container: the client arm writes /etc.
 #
@@ -257,6 +258,10 @@ for bad in omx-e=1.0 omx-zz=9.9; do
     sums staging | cmp -s - "$work/staging.before" || fail "the refused keep-staging $bad changed staging"
 done
 grep -q "keep-staging omx-e=1.0: staging/$kind/$(at omx-e 1.0) is not there" <(PROMOTE_KEEP_STAGING=omx-e=1.0 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-e "$key" 2>&1) || fail "keeping a version staging does not hold is not refused by name"
+# a refusal in a run is the run's annotation, never a bare "exit code 1" (runs 48087662071, 48093201380, 48094444560:
+# three n36 folds into devel/rolling failed with their reason only in the step's log)
+grep -q "^::error::promote-wave: keep-staging omx-e=1.0: " <(GITHUB_ACTIONS=true PROMOTE_KEEP_STAGING=omx-e=1.0 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-e "$key" 2>&1) || fail "a refusal in a run is no ::error annotation"
+grep -q "^::error::promote-wave: " <(GITHUB_ACTIONS=true "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-e "$key" 2>&1) || fail "the other-bytes refusal in a run is no ::error annotation"
 sha_before=$(sha256sum < "$ch/staging/$kind/$clash")
 PROMOTE_KEEP_STAGING=omx-lib=3.14.0 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-e "$key" > "$work/e.log" 2>&1 || { cat "$work/e.log"; fail "wave-e with omx-lib=3.14.0 kept failed"; }
 [ "$(sha256sum < "$ch/staging/$kind/$clash")" = "$sha_before" ] || fail "staging's own $clash changed: a published file was replaced"
