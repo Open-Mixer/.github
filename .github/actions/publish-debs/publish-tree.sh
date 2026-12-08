@@ -8,7 +8,7 @@
 #
 # <deb dir> holds <suite>/<package>.deb, the suite being the Debian release the package was built on. A
 # package the tree already holds under the same file name is kept whatever the new build's bytes: a
-# published version is immutable and a rebuild that wants in bumps its version. The tree is shared with
+# published version is immutable and a rebuild that wants in is the next build number, its revision (../publish-rpms/build-number.sh). The tree is shared with
 # other projects, so nothing already in it is ever removed. REQUIRES names packages that must be in the tree
 # for every suite and architecture this run places a package into, so a package is never published without
 # a dependency of it that no repository serves.
@@ -51,8 +51,9 @@
 #                   serves the same keys
 #   REFUSE_SERVED   'true' (a merge to devel, publish-debs refuse-served): every package of <deb dir> whose file name the
 #                   tree holds already in its suite is refused, each one named, before anything is placed or signed. A
-#                   merge to devel builds its version once; a file the channel holds is never kept in place of the new
-#                   build, nor replaced by it.
+#                   republish is the next build number (../publish-rpms/build-number.sh), a new file name; a file the
+#                   channel holds is never kept in place of the new build, nor replaced by it, so this refusal is reached
+#                   only by a wrong build number.
 #   BUILT_COMMIT    the full commit a merge to devel built the real package from (publish-debs built-commit): recorded in
 #                   <tree>/built/$BUILT_NAME/<version>.commit by ../publish-rpms/record-built.sh (BUILT_NAME: the caller's package-name, both kinds), which promote-staged reads
 #   NEWEST_ONLY     'true' (staging) keeps one staged build of a version: every other <version>+git... build of a package
@@ -117,11 +118,11 @@ if [ "${REFUSE_SERVED:-}" = true ]; then
     for f in ${found[@]+"${found[@]}"}; do
         suite=$(basename "$(dirname "$f")")
         while IFS= read -r held; do
-            echo "refused ${held#"$tree"/}: the channel holds it already, and a merge to devel never keeps or replaces a published file (a change is a new version)" >&2
+            echo "refused ${held#"$tree"/}: the channel holds it already: a republish is the next build number, never this name again (a wrong build number: build-number.sh), and a published file is never kept in place of the new build nor replaced by it" >&2
             clash=1
         done < <(find "$tree/debian/$suite" -name "$(basename "$f")" 2>/dev/null | sort)
     done
-    [ "$clash" = 0 ] || { echo "a merge to devel over files the channel holds: nothing was placed or signed" >&2; exit 1; }
+    [ "$clash" = 0 ] || { echo "files the channel holds, a wrong build number: nothing was placed or signed" >&2; exit 1; }
 fi
 # a package of one house organisation never goes into the other's channel (.github#224): judged on what this run would
 # place, a file name the tree does not hold yet, never on what it already serves

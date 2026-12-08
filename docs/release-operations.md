@@ -244,6 +244,40 @@ and `tests/publish_only_by_tag.py` (`SIGN_DEVEL`: a devel push is not a release)
 and in a repository with a devel branch so is a step passing neither; it refuses only where the run's target branch is
 devel and reports a notice elsewhere, so a main is never red (`tests/devel-base-check.sh`).
 
+## Republishing a version
+
+Owner ruling of 2026-12-07: devel can always take the same version again, and testing and production can while nobody
+has used it. A version is what the raise tool declares once; a PUBLISH of it is one more BUILD NUMBER under it.
+
+- **The build number.** One more than the highest build number any level of the channel holds for the version (the
+  root, `staging/`, `devel/...`), 1 for a new version: `publish-rpms/build-number.sh`, the one assignment. It is the rpm
+  Release's leading integer, read by a spec whose Release is edited once to
+  `Release: %{?omx_build}%{!?omx_build:1}%{?dist}` (`build-rpm.sh -b` passes `--define "omx_build <n>"`), and the deb
+  revision (`render-changelog.sh -b` writes the top entry at `<version>-<n>` from build 2 on; build 1 keeps the declared
+  version). A republish is a NEW file name, so every host that holds build 1 upgrades to build 2 by its ordinary
+  `dnf upgrade` or `apt upgrade`, a published file is still never rewritten, and two packages never share one name. The
+  raise tool never touches the build number. `record-built.sh` records `built/<name>/<version>-<n>.commit` per build
+  number and keeps `<version>.commit` at the newest.
+- **Devel republishes always.** A merge to devel over a served version builds and publishes the next build number when a
+  path that can change a package changed since the recorded build, or when that cannot be judged
+  (`package-paths/served-change.sh` exit 4). It publishes nothing only when the recorded build is the merge's own commit or
+  exempt paths alone changed, and says so in one notice ("v<version> build <n> is the tree at <sha>: nothing to publish");
+  never a silent skip. No USE is asked on devel, and a devel host's install freezes nothing.
+- **USE.** `<tree>/used/<name>/<version>.tsv`, beside `built/`, one tab-separated line per use: kind, when, who, exact (the
+  NEVRA), evidence. Three kinds, each written by the step that sees it: `build` (a consumer's build installed it),
+  `promote` (a promotion set named it), `install` (a fleet host installed it). `record-use` is the one writer (the
+  action, and `record-use.sh` beside it); a use that cannot be recorded is red by name and stops ("USE not recorded"),
+  never a warning. `release-preflight/used.sh` is the one reader: exit 0 used, quoting each line, 1 unused, 2 NOT MEASURED
+  (no tree, a malformed line), never a pass. The one-time backfill (`record-use/backfill-use.sh`) marks every version the
+  channel root serves as used, staging's only where a done wave's proof names it, and devel's never.
+- **Testing and production republish only while unused.** A tag release of a version the channel root serves reads its
+  `used/` record there: unused, it publishes the next build number; used, it is refused quoting every use, and the fix is
+  a newer version. A promotion into staging (`promote-wave.sh`) refuses, as a set, a package of a version used at staging
+  or at the root; a promotion to the root (`promote-staged`) refuses a new build of a version used there. Each USE line of
+  a wave goes up with its bytes.
+- **`REFUSE_SERVED`** of both `publish-tree.sh` keeps refusing a file name the channel holds: with build numbers it is the
+  guard that a republish is never an overwrite, reached only by a wrong build number.
+
 ## The staging channel of a release wave
 
 A release wave publishes inner layers before the outer ones build on them. Inside the wave, a layer does not wait

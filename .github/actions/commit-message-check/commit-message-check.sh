@@ -195,6 +195,9 @@ def private_refs(msg_file):
 
 
 def git(*a):
+    if not shutil.which("git"):
+        print("commit-message-check: git is not on PATH", file=sys.stderr)
+        sys.exit(2)
     p = subprocess.run(["git", *a], capture_output=True, text=True)
     if p.returncode:
         print(f"commit-message-check: git {' '.join(a[:3])}: {p.stderr.strip()}", file=sys.stderr)
