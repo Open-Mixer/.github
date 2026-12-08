@@ -171,8 +171,8 @@ def import_signing_key(env):
 
 
 def kept_ref(ref, default=""):
-    """a branch the fill never pushes to: the repository's default branch, main, openmixer-v*, release/*, settle/*, wave-verify/*"""
-    return bool(ref) and (ref == default or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/", "wave-verify/")))
+    """a branch the fill never pushes to: the repository's default branch, main, openmixer-v*, release/*, settle/*, wave-verify/*, wave/* (a wave's merge train)"""
+    return bool(ref) and (ref == default or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/", "wave-verify/", "wave/")))
 
 
 def main(argv):
