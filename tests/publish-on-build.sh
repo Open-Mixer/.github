@@ -197,11 +197,14 @@ if [ "$kind" = rpm ]; then
 else
     dpkg -P omx-lib >/dev/null 2>&1 || true
     install -D -m 644 "$t/openmixer.asc" /usr/share/keyrings/omx-rolling.asc
+    # devel/rolling ALONE: a source list of its own, so sources an earlier test of the job left (their channels gone) are
+    # never read
+    mkdir -p "$work/apt-parts"
     printf '%s\n' 'Types: deb' "URIs: $base/$one/deb/debian/trixie/" 'Suites: ./' 'Signed-By: /usr/share/keyrings/omx-rolling.asc' \
-        > /etc/apt/sources.list.d/omx-rolling.sources
-    apt-get update -qq -o APT::Update::Error-Mode=any -o Dir::Etc::sourcelist=/dev/null >/dev/null || fail "apt update of $one failed"
-    apt-get install -y -qq omx-lib=3.16.0 >/dev/null || fail "apt install from $one failed"
-    rm -f /etc/apt/sources.list.d/omx-rolling.sources
+        > "$work/apt-parts/omx-rolling.sources"
+    only=(-o Dir::Etc::sourcelist=/dev/null -o Dir::Etc::sourceparts="$work/apt-parts")
+    apt-get update -qq -o APT::Update::Error-Mode=any "${only[@]}" >/dev/null || fail "apt update of $one failed"
+    apt-get install -y -qq "${only[@]}" omx-lib=3.16.0 >/dev/null || fail "apt install from $one failed"
 fi
 [ "$(cat /usr/share/omx-lib/payload)" = second ] || fail "the client installed the old build: $(cat /usr/share/omx-lib/payload)"
 ok "$kind: a clean client reading $one alone installs omx-lib 3.16.0 and gets the republished payload"
