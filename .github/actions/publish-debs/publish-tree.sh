@@ -49,11 +49,13 @@
 #                   relative to the tree, space separated, with an empty <deb dir> and EMPTY_OK: as with a catch-up, only
 #                   their indexes are made again and signed; the others keep their bytes, and so does the key file when it
 #                   serves the same keys
-#   REFUSE_SERVED   'true' (a merge to devel, publish-debs refuse-served): every package of <deb dir> whose file name the
-#                   tree holds already in its suite is refused, each one named, before anything is placed or signed. A
-#                   republish is the next build number (../publish-rpms/build-number.sh), a new file name; a file the
-#                   channel holds is never kept in place of the new build, nor replaced by it, so this refusal is reached
-#                   only by a wrong build number.
+#   REPUBLISH_SERVED 'true' (a merge to devel, publish-debs republish-served): the ONE devel channel devel/rolling
+#                   publishes a build the moment it is built (owner 2026-12-08). PRE: the tree is <channel>/devel/rolling/deb
+#                   (channel-level.sh devel), else the run is refused before anything is placed: nothing reaches staging
+#                   or production this way. A package whose file name its suite holds already is the SAME build when the
+#                   bytes are the served file's: kept. ANOTHER build under that name REPLACES it (said: republished) and the
+#                   suite's index is made again and signed, so InRelease's checksum moves and a client refetches. POST: the
+#                   Packages index of the suite lists every file of this run.
 #   BUILT_COMMIT    the full commit a merge to devel built the real package from (publish-debs built-commit): recorded in
 #                   <tree>/built/$BUILT_NAME/<version>.commit by ../publish-rpms/record-built.sh (BUILT_NAME: the caller's package-name, both kinds), which promote-staged reads
 #   NEWEST_ONLY     'true' (staging) keeps one staged build of a version: every other <version>+git... build of a package
@@ -113,16 +115,24 @@ mapfile -t found < <(find "$src" -name '*.deb' | sort)
 [ "${#found[@]}" -gt 0 ] || [ "${EMPTY_OK:-}" = true ] || { echo "no deb under $src" >&2; exit 1; }
 # a merge to devel publishes a version once: a file its suite holds already refuses the run, before anything is judged
 # (a deb file name repeats across suites, so only the suite the package was built on is read)
-if [ "${REFUSE_SERVED:-}" = true ]; then
-    clash=0
+# devel/rolling republishes (owner 2026-12-08): the same build kept, another build under a served name replaces it
+if [ "${REPUBLISH_SERVED:-}" = true ]; then
+    one=$("$(dirname "$(readlink -f "$0")")/../publish-rpms/channel-level.sh" devel) || exit 1
+    case $tree in
+        */"$one/deb") ;;
+        *) echo "REPUBLISH_SERVED is for $one/deb alone, not ${tree}: nothing reaches staging or production from a merge's republish, nothing was placed" >&2; exit 1 ;;
+    esac
     for f in ${found[@]+"${found[@]}"}; do
         suite=$(basename "$(dirname "$f")")
         while IFS= read -r held; do
-            echo "refused ${held#"$tree"/}: the channel holds it already: a republish is the next build number, never this name again (a wrong build number: build-number.sh), and a published file is never kept in place of the new build nor replaced by it" >&2
-            clash=1
+            if cmp -s "$f" "$held"; then
+                echo "kept   ${held#"$tree"/} (the same build is served already)"
+            else
+                rm -f "$held"
+                echo "republished ${held#"$tree"/}: another build under a served name replaces it in the devel channel"
+            fi
         done < <(find "$tree/debian/$suite" -name "$(basename "$f")" 2>/dev/null | sort)
     done
-    [ "$clash" = 0 ] || { echo "files the channel holds, a wrong build number: nothing was placed or signed" >&2; exit 1; }
 fi
 # a package of one house organisation never goes into the other's channel (.github#224): judged on what this run would
 # place, a file name the tree does not hold yet, never on what it already serves
@@ -391,6 +401,17 @@ for suitedir in "$tree"/debian/*/; do
     )
     echo "index debian/$suite"
 done
+
+# POST of a republish into devel/rolling: the suite's Packages lists every file of this run
+if [ "${REPUBLISH_SERVED:-}" = true ]; then
+    for f in ${found[@]+"${found[@]}"}; do
+        suite=$(basename "$(dirname "$f")")
+        held=$(find "$tree/debian/$suite" -name "$(basename "$f")" -print -quit 2>/dev/null)
+        [ -n "$held" ] || { echo "POST: $(basename "$f") is not in debian/$suite after the publish" >&2; exit 1; }
+        grep -qx "Filename: ./${held#"$tree/debian/$suite/"}" "$tree/debian/$suite/Packages" ||
+            { echo "POST: ${held#"$tree"/} is in the tree but debian/$suite/Packages does not list it" >&2; exit 1; }
+    done
+fi
 
 # the key file is what the channel served plus every key that signed the index (channel-keys.sh)
 if [ -n "$key" ]; then

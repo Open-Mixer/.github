@@ -297,7 +297,7 @@ jobs:
         include:
           - kind: rpm
             image: fedora:45
-            tools: dnf install -y --setopt=install_weak_deps=False rpm-build rpm-sign createrepo_c python3-rpm python3-pyyaml gnupg2 pinentry findutils git diffutils zstd
+            tools: dnf install -y --setopt=install_weak_deps=False rpm-build rpm-sign createrepo_c python3-rpm python3-pyyaml gnupg2 pinentry findutils git diffutils zstd cpio
           - kind: deb
             image: debian:trixie
             tools: apt-get update -qq && apt-get install -y --no-install-recommends apt-utils gnupg gpgv dpkg-dev python3 python3-yaml git ca-certificates
@@ -323,6 +323,10 @@ jobs:
       - name: A done wave is promoted into staging with the same bytes, and other bytes at a staged path are refused
         shell: bash
         run: tests/promote-wave.sh ${{ matrix.kind }}
+
+      - name: A merge's build publishes into devel/rolling at once, republishes there, never reaches staging or the root, and the seed only reports drift
+        shell: bash
+        run: tests/publish-on-build.sh ${{ matrix.kind }}
 
       - name: A drop takes only the named versions out of staging and makes only their metadata again, signed
         shell: bash

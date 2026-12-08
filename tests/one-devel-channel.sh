@@ -114,9 +114,11 @@ out=$(PROMOTE_TO=$one "$pw" rpm "$work/channel" devel-wave-x-n1 2>&1) || fail "p
 grep -qF 'nothing to promote' <<<"$out" || fail "promote-wave PROMOTE_TO=$one of an absent wave: $out"
 ok "promote-wave: PROMOTE_TO is staging or $one, anything else and the wave's own tree refused by name"
 pa=$gh/actions/promote-wave/action.yml
-for k in rpm deb; do
-    got=$(sed -n "/- id: push-$k-devel\$/,/rebuild:/s/^ *what: //p" "$pa")
-    [ "$got" = "$one/$k" ] || fail "promote-wave action: the devel push of $k writes '$got', not the declaration's $one/$k"
-done
-ok "promote-wave action: its devel pushes write $one/rpm and $one/deb, the declaration's trees"
+# the seed into the one devel channel is a drift REPORT (owner 2026-12-08): the action has no push into it, so nothing it
+# finds is ever written there; a merge's build publishes there itself (tests/publish-on-build.sh)
+grep -q "what: $one/" "$pa" && fail "promote-wave action: a push still writes into $one: $(grep -n "what: $one/" "$pa")"
+while IFS= read -r w; do
+    case $w in staging/rpm | staging/deb) ;; *) fail "promote-wave action: a push writes '$w', not staging/<kind>" ;; esac
+done < <(sed -n 's/^ *what: //p' "$pa")
+ok "promote-wave action: it pushes into staging/<kind> alone; into $one it only reports"
 echo "one-devel-channel: every check passed"

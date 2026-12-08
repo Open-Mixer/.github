@@ -763,8 +763,9 @@ jobs:
           staging: 'true'
           # a wave's devel channel instead of staging: devel/<wave>/rpm alone is written
           channel-level: ${{ needs.preflight.outputs.devel-channel }}
-          # a merge to devel refuses, by name, a file the channel holds already, never keeps it (.github#289)
-          refuse-served: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
+          # a merge to devel publishes into devel/rolling the moment it is built (owner 2026-12-08): the same build is kept,
+          # another build under a served name republishes it there, never refused; no other tree takes it
+          republish-served: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
           # ... and records the commit that built the real package, which the promotion is tied to
           built-commit: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || inputs.candidate }}
           # one key for both kinds: the caller's package-name, whatever the spec's Name or the deb Source

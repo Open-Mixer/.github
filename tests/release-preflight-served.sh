@@ -32,7 +32,7 @@ while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift ;; esac; shift; done
 echo "$url" >> "$TREE_DIR/asked"
 case $url in
   */git/trees/*) cp "$TREE_DIR/tree.json" "$out" ;;
-  */contents/staging/rpm/built/foo/1.5.0.commit) cat "$TREE_DIR/record" > "$out" ;;
+  */contents/devel/rolling/rpm/built/foo/1.5.0.commit) cat "$TREE_DIR/record" > "$out" ;;
   */contents/rpm/used/foo/1.2.3.tsv)
     case ${USED_CODE:-404} in 200) cat "$TREE_DIR/used-root" > "$out" ;; *) echo '{}' > "$out"; printf %s "${USED_CODE:-404}"; exit 0 ;; esac ;;
   */contents/*) echo '{"message":"Not Found"}' > "$out"; printf 404; exit 0 ;;
@@ -52,6 +52,11 @@ cat > "$tmp/tree.json" <<'J'
  {"path":"rpm/fedora/45/x86_64/foo-devel-1.4.0-1.fc45.x86_64.rpm"},
  {"path":"staging/rpm/fedora/45/x86_64/foo-1.5.0-1.fc45.x86_64.rpm"},
  {"path":"staging/rpm/built/foo/1.5.0.commit"},
+ {"path":"devel/rolling/rpm/fedora/45/x86_64/foo-1.5.0-1.fc45.x86_64.rpm"},
+ {"path":"devel/rolling/rpm/built/foo/1.5.0.commit"},
+ {"path":"devel/rolling/rpm/fedora/44/x86_64/foo-1.2.3-1.fc44.x86_64.rpm"},
+ {"path":"rpm/fedora/45/x86_64/foo-1.8.0-1.fc45.x86_64.rpm"},
+ {"path":"staging/rpm/fedora/45/x86_64/foo-1.8.0-1.fc45.x86_64.rpm"},
  {"path":"staging/rpm/fedora/45/x86_64/foo-1.6.0-1.git1700000000.0123abc.fc45.x86_64.rpm"},
  {"path":"staging/deb/debian/trixie/amd64/foo_1.6.0+git1700000000.0123abc_amd64.deb"}]}
 J
@@ -126,10 +131,10 @@ gitr() { git -C "$repo" -c user.name=t -c user.email=t@example.org -c commit.gpg
 gitr init -q; gitr add -A; gitr commit -q -m built; A=$(gitr rev-parse HEAD); echo "$A" > "$tmp/record"
 mkdir -p "$repo/.github"; echo w > "$repo/.github/ci.yml"; gitr add -A; gitr commit -q -m workflow; B=$(gitr rev-parse HEAD)
 echo c > "$repo/src/a.c"; gitr commit -q -am code; C=$(gitr rev-parse HEAD); gitr checkout -q "$B"
-# every merge to devel below is a wave's line (LEVEL devel/wave-x), the one kind of merge to devel that publishes; LEVEL_IN=''
-# is a merge outside a wave
+# every merge to devel below publishes into the one devel channel (LEVEL devel/rolling) and is judged against that tree
+# ALONE (owner 2026-12-08, publish on build: already-served.sh ONLY_TREE); LEVEL_IN='' is a merge with no devel level
 rundevel() { # rundevel <devel version> [catch-up] [releases]
-  cd "$repo" && PATH=$tmp/bin:$PATH LEVEL=${LEVEL_IN-devel/wave-x} NAME=foo EXEMPT=${EXEMPT_IN:-} CALLER=${CALLER_IN:-} BEFORE=${BEFORE:-} PUBLISH=true TARGET=Open-Mixer/open-mixer.github.io GPG_KEY=k PAGES_TOKEN=t REF=refs/heads/devel \
+  cd "$repo" && PATH=$tmp/bin:$PATH LEVEL=${LEVEL_IN-devel/rolling} NAME=foo EXEMPT=${EXEMPT_IN:-} CALLER=${CALLER_IN:-} BEFORE=${BEFORE:-} PUBLISH=true TARGET=Open-Mixer/open-mixer.github.io GPG_KEY=k PAGES_TOKEN=t REF=refs/heads/devel \
     REF_TYPE=branch REQUIRE_TAG=false TAG=devel PACKAGES=foo REPUBLISH=false KIND=rpm RELEASES=${3-44} CATCH_UP=${2:-false} \
     DEVEL_VERSION=$1 GITHUB_OUTPUT=$tmp/gh-out GITHUB_ACTION_PATH=${ACT_PATH:-$act} bash "$tmp/step.sh" > "$tmp/out" 2>&1; local rc=$?; cd "$here"; return $rc
 }
@@ -144,7 +149,7 @@ echo "ok   a merge to devel never takes catch-up, and its version check runs fir
 # version gives skip=false (F5, R1)
 : > "$tmp/gh-out"; rundevel 1.5.0 false 45 || { cat "$tmp/out"; fail "a merge to devel changing .github/ alone since the build of a served version is red"; }
 grep -qx 'skip=true' "$tmp/gh-out" || { cat "$tmp/out" "$tmp/gh-out"; fail "a merge to devel of a published version does not output skip=true"; }
-grep -q '::notice::v1.5.0 is published already: staging/rpm/fedora/45/x86_64/foo-1.5.0-1.fc45.x86_64.rpm' "$tmp/out" || { cat "$tmp/out"; fail "the skip does not name the served file in a notice"; }
+grep -q '::notice::v1.5.0 is published already: devel/rolling/rpm/fedora/45/x86_64/foo-1.5.0-1.fc45.x86_64.rpm' "$tmp/out" || { cat "$tmp/out"; fail "the skip does not name the served file in a notice"; }
 grep -q '::error::' "$tmp/out" && { cat "$tmp/out"; fail "a merge to devel that skips printed an error"; }
 gitr checkout -q "$C"
 # DEVEL IS ALWAYS REPUBLISHABLE (republish-unused-version §3): a package path changed since the recorded build BUILDS the
@@ -165,13 +170,13 @@ gitr checkout -q "$B"
 # green with a notice naming the missing record; src/ is red by name; no readable before is red by name
 # a change that cannot be judged BUILDS, by name, never a silent skip (republish-unused-version §3.3)
 : > "$tmp/gh-out"; rundevel 1.2.3 || { cat "$tmp/out"; fail "a merge to devel of a served version with no record and no before was refused"; }
-grep -q "::notice::v1.2.3 is served, staging/rpm/built/foo/1.2.3.commit does not record the commit that built it, and this push (github.event.before..HEAD) cannot be read (its base is 'none'): the next build number publishes this tree" "$tmp/out" || { cat "$tmp/out"; fail "a served version without a record and no before does not build by name"; }
+grep -q "::notice::v1.2.3 is served, devel/rolling/rpm/built/foo/1.2.3.commit does not record the commit that built it, and this push (github.event.before..HEAD) cannot be read (its base is 'none'): the next build number publishes this tree" "$tmp/out" || { cat "$tmp/out"; fail "a served version without a record and no before does not build by name"; }
 grep -qx 'build-number=2' "$tmp/gh-out" || { cat "$tmp/out" "$tmp/gh-out"; fail "an unjudgeable served version does not build its next build number"; }
 : > "$tmp/gh-out"; BEFORE=0000000000000000000000000000000000000000 rundevel 1.2.3 || { cat "$tmp/out"; fail "a push whose before is all zeros was refused"; }
 grep -qx 'skip=false' "$tmp/gh-out" || { cat "$tmp/out"; fail "a push whose before is all zeros skipped"; }
 : > "$tmp/gh-out"; BEFORE=$A rundevel 1.2.3 || { cat "$tmp/out"; fail "a push changing .github/ alone at a served version with no record is red"; }
 grep -qx 'skip=true' "$tmp/gh-out" || { cat "$tmp/out"; fail "a push changing .github/ alone at a served version with no record does not skip"; }
-grep -q '::notice::v1.2.3 is served and staging/rpm/built/foo/1.2.3.commit does not record the commit that built it; this push (github.event.before..HEAD) changes no package' "$tmp/out" || { cat "$tmp/out"; fail "the green skip does not name the missing record"; }
+grep -q '::notice::v1.2.3 is served and devel/rolling/rpm/built/foo/1.2.3.commit does not record the commit that built it; this push (github.event.before..HEAD) changes no package' "$tmp/out" || { cat "$tmp/out"; fail "the green skip does not name the missing record"; }
 grep -q '::notice::v1.2.3 build 1 and .* differ in no package path: nothing to publish' "$tmp/out" || { cat "$tmp/out"; fail "the exempt-only skip does not say why it publishes nothing"; }
 # GATE: a bump-exempt over every path is refused by the preflight before it judges anything
 EXEMPT_IN='**' BEFORE=$A rundevel 1.2.3 && { cat "$tmp/out"; fail "the preflight took bump-exempt '**'"; }
@@ -205,6 +210,17 @@ gitr checkout -q "$B"
 grep -qx 'skip=true' "$tmp/gh-out" || { cat "$tmp/out"; fail "the first push of devel at a recorded version does not skip"; }
 : > "$tmp/gh-out"; rundevel 1.2.9 || { cat "$tmp/out"; fail "a merge to devel of a new version was refused"; }
 grep -qx 'skip=false' "$tmp/gh-out" || { cat "$tmp/out" "$tmp/gh-out"; fail "a merge to devel of a new version does not output skip=false"; }
+# PUBLISH ON BUILD (owner 2026-12-08): v1.8.0 is served by the root and staging (build 1) but NOT by devel/rolling. The
+# merge is judged against devel/rolling alone, so it builds and publishes there (skip=false), with the next build number of
+# every level (build 2, never a second set of bytes under build 1). Red before: it skipped as "published already" and
+# devel/rolling never received it. The negative: the root and staging still count for every other run, a tag release and
+# a dispatched staged run of v1.8.0 are still judged served.
+: > "$tmp/gh-out"; rundevel 1.8.0 false 45 || { cat "$tmp/out"; fail "a merge to devel of a version devel/rolling lacks was refused"; }
+grep -qx 'skip=false' "$tmp/gh-out" && grep -qx 'build-number=2' "$tmp/gh-out" || { cat "$tmp/out" "$tmp/gh-out"; fail "a merge to devel of a version the root and staging serve but devel/rolling lacks does not build build 2 into devel/rolling"; }
+grep -q 'published already' "$tmp/out" && { cat "$tmp/out"; fail "a merge to devel was judged by what the root or staging serve"; }
+run true tag v1.8.0 foo false rpm 45 && { cat "$tmp/out"; fail "a tag release of v1.8.0, which the root serves, was not judged served"; }
+grep -q 'v1.8.0 is published already: rpm/fedora/45/x86_64/foo-1.8.0-1.fc45.x86_64.rpm' "$tmp/out" || { cat "$tmp/out"; fail "the tag release's served check does not name the root's file"; }
+echo "ok   a merge to devel is judged against devel/rolling alone: a version the root and staging serve but devel/rolling lacks builds into it; a tag release still counts the root"
 echo "ok   a merge to devel of a published version builds its next build number when a package path changed, and publishes nothing, saying why, when none did"
 # BUILD ONCE (owner 2026-11-24/27): a merge to devel outside a wave (OMX_DEVEL_CHANNEL unset, so the level is empty)
 # builds and publishes nothing, green: staging receives a wave's bytes by its promotion alone. Before this, a new version
@@ -219,14 +235,16 @@ grep -qx 'skip=true' "$tmp/gh-out" || { cat "$tmp/out"; fail "a merge to devel o
 # the same new version inside a wave still builds (skip=false)
 : > "$tmp/gh-out"; rundevel 1.2.9 || { cat "$tmp/out"; fail "a wave's merge to devel of a new version was refused"; }
 grep -qx 'skip=false' "$tmp/gh-out" || { cat "$tmp/out"; fail "a wave's merge to devel of a new version does not build"; }
-# sabotage: the outside-a-wave guard taken out of the step, a new version outside a wave builds again (skip=false)
+# sabotage: the outside-a-wave guard taken out of the step, a merge with no devel level no longer skips: it reaches the
+# devel judgement, which refuses a judgement with no tree (ONLY_TREE needs DEVEL_TREE) rather than build into staging
 sed '/^# BUILD ONCE (owner 2026-11-24\/27)/,/^fi$/d' "$tmp/step.sh" > "$tmp/step-sab.sh"
 ! cmp -s "$tmp/step.sh" "$tmp/step-sab.sh" || fail "sabotage: the outside-a-wave guard was not found in the step"
 cp "$tmp/step.sh" "$tmp/step-real.sh"; cp "$tmp/step-sab.sh" "$tmp/step.sh"
-: > "$tmp/gh-out"; LEVEL_IN='' rundevel 1.2.9 || true
-grep -qx 'skip=false' "$tmp/gh-out" || { cat "$tmp/out" "$tmp/gh-out"; fail "sabotage: without the guard a merge outside a wave still skipped"; }
+: > "$tmp/gh-out"; LEVEL_IN='' rundevel 1.2.9 && { cat "$tmp/out"; fail "sabotage: without the guard a merge with no devel level passed"; }
+grep -qx 'skip=true' "$tmp/gh-out" && { cat "$tmp/out" "$tmp/gh-out"; fail "sabotage: without the guard a merge outside a wave still skipped"; }
+grep -q 'ONLY_TREE needs DEVEL_TREE' "$tmp/out" || { cat "$tmp/out"; fail "sabotage: without the guard the devel judgement did not refuse a missing tree by name"; }
 cp "$tmp/step-real.sh" "$tmp/step.sh"
-echo "ok   a merge to devel outside a wave builds and publishes nothing (build once); sabotage: without the guard it builds"
+echo "ok   a merge to devel outside a wave builds and publishes nothing (build once); sabotage: without the guard it no longer skips and the devel judgement refuses it"
 # a dispatched staged run (staged-version, not a merge to devel): a snapshot of a version the channel root or staging
 # holds as a REAL build is refused, naming the file; one whose only builds are snapshots, or that nothing holds, passes (F3)
 runstaged() { # runstaged <version> [kind] [releases]
