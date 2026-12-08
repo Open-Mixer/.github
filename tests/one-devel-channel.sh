@@ -86,6 +86,13 @@ msg=$(env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" WAVE=devel/devel-wave-x-n1 B
     RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false "$dl")
 grep -q '::warning::.*devel-wave-x-n1' <<<"$msg" || fail "devel-level.sh dropped the caller's devel-channel without a warning: $msg"
 grep -q '::warning::.*devel-wave-x-n0.*devel-wave-x-n9' <<<"$msg" || fail "devel-level.sh dropped the caller's devel-base without a warning: $msg"
+# a merge-train dispatch (wave/<W>/mtrain/<repo>/<n>) is a run into devel with no pull request: devel-pr.sh says so by name
+pr=$gh/actions/add-openmixer/devel-pr.sh
+trainpr() { : > "$work/out"; env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" EVENT=workflow_dispatch RELEASE_PACKAGE=openmixer-release \
+    REF_TYPE=branch REF_NAME="$1" API=http://127.0.0.1:9 REPO=o/r OWNER=o TOKEN= "$pr" >/dev/null 2>&1; sed -n s/^devel-pr=//p "$work/out"; }
+[ "$(trainpr wave/n1/mtrain/omx-clap-core/3)" = true ] || fail "devel-pr.sh: a merge-train dispatch is not a run into devel"
+[ "$(trainpr lane/x)" = false ] || fail "devel-pr.sh: a lane branch with no pull request read devel"
+ok "devel-pr.sh: a merge-train dispatch reads devel/rolling and staging; a lane branch without a pull request does not"
 # add-openmixer adds no base wave: no step reads devel-base but devel-level.sh (which names it), none adds a base tree
 act=$gh/actions/add-openmixer/action.yml
 n=$(grep -cF 'inputs.devel-base' "$act") || true
