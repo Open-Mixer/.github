@@ -277,6 +277,10 @@ if [ "$kind" = rpm ]; then publish staging/rpm "$work/staged-f" staging MATRIX_S
 sleep 1
 mksrc omx-src omx-src-tools 1.0 "$work/wave-f" rebuilt; pubw wave-f "$work/wave-f" MATRIX_SET=full BUILT_COMMIT=$commit BUILT_NAME=omx-src
 mk omx-f 1.0 "$work/wave-f2"; pubw wave-f "$work/wave-f2" MATRIX_SET=full
+# and omx-src-extra 1.0, a binary of the same source and version staging's build never had (run 48044650418: rolling's
+# plugin-qualify 0.23.7 had no aarch64, the wave's rebuild did): left out with the rest, never beside the other build
+mksrc omx-src omx-src-extra 1.0 "$work/wave-f3" extra; pubw wave-f "$work/wave-f3" MATRIX_SET=full
+extra=$(at omx-src-extra 1.0)
 tools=$(at omx-src-tools 1.0)
 [ -f "$ch/staging/$kind/$tools" ] && ! cmp -s "$ch/staging/$kind/$tools" "$ch/devel/wave-f/$kind/$tools" || fail "the fixture's wave-f omx-src-tools 1.0 is not a rebuild of staging's"
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-f)
@@ -285,7 +289,9 @@ PROMOTE_KEEP_STAGING=omx-src=1.0 "$actions/promote-wave/promote-wave.sh" "$kind"
 [ "$(sha256sum < "$ch/staging/$kind/$tools")" = "$sha_before" ] || fail "staging's own $tools changed"
 grep -q "^superseded devel/wave-f/$kind/$tools (omx-src=1.0)" "$work/f.log" || fail "the binary of source omx-src is not superseded by path: $(cat "$work/f.log")"
 cmp -s "$ch/staging/$kind/$(at omx-f 1.0)" "$ch/devel/wave-f/$kind/$(at omx-f 1.0)" || fail "wave-f's omx-f 1.0 did not move"
-ok "$kind: keep-staging omx-src=1.0 keeps staging's omx-src-tools 1.0, built from that source under another binary name"
+[ ! -e "$ch/staging/$kind/$extra" ] || fail "the kept version's $extra, which staging lacked, was promoted beside staging's other build"
+grep -q "^superseded devel/wave-f/$kind/$extra (omx-src=1.0, not in staging/$kind)" "$work/f.log" || fail "the kept version's file staging lacks is not reported: $(cat "$work/f.log")"
+ok "$kind: keep-staging omx-src=1.0 keeps staging's omx-src-tools 1.0, built from that source under another binary name; its omx-src-extra 1.0, which staging lacks, is left out and named"
 
 # ---- n4's shape: wave-g built omx-n4 0.1.11 on the other kind alone (its build record), omx-n4b 2.0 and omx-n4c 3.0
 # there too (a package file; a deb index's Source); this kind holds omx-g 1.0 only

@@ -47,8 +47,10 @@
 # build-once fix (a merge to devel outside the wave built it again into staging, with other bytes). Staging's build was
 # published first and a published file is never replaced, so staging's is kept: every file of the wave of that name
 # (as above) and version, its build record built/<name>/<version>.commit and its cells.tsv rows are left out, and the
-# wave's copy is reported superseded, by path. Each left-out package must be a path staging holds, else it is refused
-# (keeping staging's build of a version staging does not hold would drop the version). A token names a SOURCE package
+# wave's copy is reported superseded, by path. Staging must hold at least one of the version's files of this kind, else
+# the token is refused (keeping staging's build of a version staging does not hold would drop the version); a file of
+# the version staging lacks (an arch or binary the first build had no cell for: run 48044650418, plugin-qualify 0.23.7
+# aarch64) is left out too, reported "not in staging", never promoted beside the other build of the same NEVRA. A token names a SOURCE package
 # (or project) and version, and matches each kind by the source name that kind records (rpm: its SOURCERPM's name and
 # built/<name>/; deb: its Source field, else Package, and built/<name>/), so libdiginet=0.1.11 keeps the deb files built
 # from source libdiginet whatever their binary names. A kind holding the source at no version at all (the wave built
@@ -154,10 +156,10 @@ keys() {
 sel=" ${PROMOTE_PACKAGES:-} " keep=" ${PROMOTE_KEEP_STAGING:-} "
 for k in ${PROMOTE_KEEP_STAGING:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+=[A-Za-z0-9.+~_-]+$ ]] || die "keep-staging '$k' is not <name>=<version>"; done
 for k in ${PROMOTE_PACKAGES:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+$ ]] || die "packages '$k' is not a package name"; done
-declare -A rows=() hit=() named=()
+declare -A rows=() hit=() named=() held=()
 superseded=()
 if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
-    picked=()
+    picked=() keptf=() keptk=()
     for f in "${pkgs[@]}"; do
         mapfile -t ks < <(keys "$src/$f")
         in=1 kept=''
@@ -169,11 +171,16 @@ if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
         for k in "${ks[@]}"; do case $keep in *" ${k% *}=${k#* } "*) kept=${k% *}=${k#* } ;; esac; done
         if [ -n "$kept" ]; then
             hit[$kept]=1
-            [ -e "$dst/$f" ] || die "keep-staging $kept: $dst_rel/$f is not there, so staging has no build of it to keep: nothing was promoted"
-            superseded+=("$f ($kept)")
+            [ -e "$dst/$f" ] && held[$kept]=1
+            keptf+=("$f") keptk+=("$kept")
             continue
         fi
         picked+=("$f"); rows["${ks[0]% *}"$'\t'"${ks[0]#* }"]=1
+    done
+    for i in ${keptf[@]+"${!keptf[@]}"}; do
+        f=${keptf[$i]} kept=${keptk[$i]}
+        [ -n "${held[$kept]:-}" ] || die "keep-staging $kept: $dst_rel/$f is not there, so staging has no build of it to keep: nothing was promoted"
+        if [ -e "$dst/$f" ]; then superseded+=("$f ($kept)"); else superseded+=("$f ($kept, not in $dst_rel)"); fi
     done
     for k in ${PROMOTE_PACKAGES:-}; do
         [ -n "${hit[$k]:-}" ] || unselected "$k"
