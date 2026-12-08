@@ -146,7 +146,7 @@ else:
         event, _, ref = event.partition("@")
         ref_type, ref = ("tag", ref[4:]) if ref.startswith("tag:") else ("branch", ref)
         ctx = {"github.event_name": event, "github.base_ref": base, "inputs.staging": staging,
-               "inputs.staging-bootstrap": boot, "inputs.release-package": pkg, "inputs.devel-channel": "",
+               "inputs.staging-bootstrap": boot, "inputs.release-package": pkg, "inputs.devel-channel": "", "inputs.devel-base": "",
                "github.ref_type": ref_type, "github.ref_name": ref}
         if event == "push": ctx.update({"github.ref": ref, "github.ref_name": ref.rsplit("/", 1)[-1]})
         ctx["steps.target.outputs.devel-pr"], said = target(ctx)

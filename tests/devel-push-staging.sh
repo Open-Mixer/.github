@@ -174,7 +174,9 @@ for wf in sys.argv[1:]:
         wants = {"a push to devel": "devel/rolling", "a pull request into devel": "devel/rolling",
                  "a pull_request_target into devel": "devel/rolling", "a staged dispatch": ""}
         def render(c):
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level["env"].items()}
+            # a literal env value (ONE: the declaration) is taken as written, an expression is evaluated
+            val = lambda v: (str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c))) if "${{" in str(v) else str(v)
+            env = {k: val(v) for k, v in level["env"].items()}
             with tempfile.NamedTemporaryFile("r") as out:
                 p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
                                    capture_output=True, text=True)

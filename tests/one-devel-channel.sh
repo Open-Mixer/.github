@@ -47,9 +47,11 @@ for wf in build-rpm.yml build-deb.yml; do
     # the level step itself, as written: a channel-level naming a wave's tree reads the one channel, by name, no base
     python3 -I "$here/run_step.py" "$root" "$gh/workflows/$wf" preflight id=level "$work/level.sh" >/dev/null \
         || fail "$wf: the level step could not be extracted"
+    ones=$(grep -cxE " +ONE: $one" "$gh/workflows/$wf") || true
+    [ "$ones" = 1 ] || fail "$wf: the level step's ONE is not the declaration's $one ($ones lines)"
     for named in devel/devel-wave-2026-12-07-n36 devel-wave-2026-12-07-n36 "$one"; do
         : > "$work/out"
-        msg=$(env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" LEVEL="$named" STAGED=false STAGING=true DEVEL_PR=false \
+        msg=$(env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" ONE="$one" LEVEL="$named" STAGED=false STAGING=true DEVEL_PR=false \
             CANDIDATE= SHA=c0ffee BASE=devel/devel-wave-2026-12-05-n35 bash "$work/level.sh" 2>&1) \
             || fail "$wf: the level step refused channel-level $named: $msg"
         got=$(sed -n 's/^devel=//p' "$work/out") base=$(sed -n 's/^base=//p' "$work/out")
