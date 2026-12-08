@@ -584,6 +584,15 @@ jobs:
       - run: python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
       - run: tests/channel-push-race.sh
 
+  channel-push-size:
+    name: channel push refuses a commit that takes the site past the Pages limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -c 'import yaml' || sudo apt-get install -y python3-yaml
+      - run: tests/channel-push-size.sh
+
   pages-live:
     name: the Pages wait reads the deployment status and names a lagging deployment
     runs-on: ubuntu-latest
