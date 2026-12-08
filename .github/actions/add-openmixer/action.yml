@@ -21,13 +21,13 @@ description: Add the OpenMixer repository to a Fedora or Debian container by ins
 # (staging-bootstrap never applies to it): a green that never saw staging is a false signal (.github#270). A DISPATCH of a
 # branch that heads an open pull request into devel is that pull request too (devel-pr.sh asks the API): ci.yml is
 # dispatch-only, so a lane's dry run is a dispatch on its head branch, and it read production alone (plugin-qualify#242).
-# With devel-channel <wave> the devel channel of that wave, devel/<wave>, is added above staging (dnf priority 5, apt pin
-# 650; add-staging.sh LEVEL=devel/<wave>, docs/release-operations.md "The three channel levels"), and staging beneath it:
-# a wave's builds, install checks and boxes read what the wave published, then staging, then the real channel, and never
-# another wave's tree. A wave's tree never published yet (its first line) is skipped with a notice.
-# With devel-base too (space-separated <wave> or devel/<wave>, a wave one step behind another: devel-chain.sh
-# DC_BASE_CHANNEL), each base wave's tree is added below the wave's own and ranked with staging by version (dnf priority 10, staging's; apt: staging's pin raised to the devel pin; add-staging.sh
-# BASE=true), skipped with a notice when it was never published or has been promoted away. devel-base needs devel-channel.
+# ONE rolling devel channel (owner ruling 2026-12-07): a pull request into devel (or a dispatch of its head), a push to
+# devel, and a caller naming any devel-channel read the one devel channel, `channel-level.sh devel` (devel/rolling),
+# above staging (dnf priority 5, apt pin 650; add-staging.sh LEVEL=devel/rolling, docs/release-operations.md "The three
+# channel levels"), staging beneath it, then the real channel. A devel-channel naming another tree (a wave's, from a
+# repository's OMX_DEVEL_CHANNEL) reads the one channel in its place, and devel-base is read by nobody: each is named in a
+# warning (devel-level.sh). omx-plugins#243's CI, 2026-12-08, read the wave n36 and four base waves from the variables
+# while omx-clap-core#262, into the same devel, read devel/rolling. A tree never published yet is skipped with a notice.
 
 inputs:
   base-url:
@@ -46,10 +46,10 @@ inputs:
     description: "'true' lets a staging channel never published (index and key both 404) be skipped with a notice; only for the first layer of a wave. Off, the 404 fails the step"
     default: 'false'
   devel-channel:
-    description: "a devel channel, <name> or devel/<name> ([a-z0-9-]+): adds it above staging (priority 5 / pin 650), and staging with it; empty adds the ONE devel channel (channel-level.sh devel) on a pull request into devel or a push to devel, and none otherwise"
+    description: "any value reads the ONE devel channel (channel-level.sh devel, devel/rolling) above staging (priority 5 / pin 650), and staging with it; another tree named here is warned of and not read; empty reads the one channel on a pull request into devel or a push to devel, and none otherwise"
     default: ''
   devel-base:
-    description: "the base waves of devel-channel, space-separated <wave> or devel/<wave>: each added below the wave's own tree and ranked with staging by version (priority 10, staging's; a base never outranks a higher version in staging); needs devel-channel"
+    description: "RETIRED (owner ruling 2026-12-07: no base wave): a value is named in a warning and read by nobody; kept only so a caller still passing it is not refused"
     default: ''
   unit:
     description: "a release unit's tag build (OMX_RELEASE_UNIT, <source>=<version>,...): each member's packages held at the unit's version, never a newer staged one (unit-pin.sh); empty holds nothing"
@@ -108,12 +108,13 @@ runs:
         TOKEN: ${{ github.token }}
       run: '"$GITHUB_ACTION_PATH/devel-pr.sh"'
 
-    # the devel channel this run reads: the caller's devel-channel, else the ONE rolling devel channel for a run into
-    # devel (devel-level.sh, owner ruling 2026-12-07), else none
+    # the devel channel this run reads: the ONE rolling devel channel for a run into devel or a caller naming any devel
+    # channel, else none; a named wave and any devel-base are said and not read (devel-level.sh, owner ruling 2026-12-07)
     - id: devel
       shell: bash
       env:
         WAVE: ${{ inputs.devel-channel }}
+        BASES: ${{ inputs.devel-base }}
         RELEASE_PACKAGE: ${{ inputs.release-package }}
         DEVEL_PR: ${{ steps.target.outputs.devel-pr }}
         PUSH_DEVEL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/devel' }}
@@ -158,30 +159,6 @@ runs:
           apt-get update -qq
           apt-cache policy | grep -A1 "devel/${WAVE#devel/}/deb" || true
         fi
-
-    - if: inputs.devel-base != '' && inputs.release-package == 'openmixer-release'
-      shell: bash
-      env:
-        BASE_URL: ${{ inputs.base-url }}
-        SUITE: ${{ inputs.suite }}
-        WAVE: ${{ steps.devel.outputs.channel }}
-        BASES: ${{ inputs.devel-base }}
-      run: |
-        set -euo pipefail
-        [ -n "$WAVE" ] || { echo "::error::devel-base '$BASES' without devel-channel: a base is read below a wave's own tree"; exit 1; }
-        for b in $BASES; do
-          b=${b#devel/}
-          [ "$b" != "${WAVE#devel/}" ] || { echo "::error::devel-base names $b, the wave's own channel"; exit 1; }
-          LEVEL=devel/$b BASE=true "$GITHUB_ACTION_PATH/add-staging.sh"
-          if [ ! -f "/etc/yum.repos.d/openmixer-base-$b.repo" ] && [ ! -f "/etc/apt/sources.list.d/openmixer-base-$b.sources" ]; then
-            echo "::notice::the base wave $b serves nothing for this machine (never published, or promoted away): this job reads ${WAVE#devel/}, staging and the real channel"
-          elif command -v dnf >/dev/null; then
-            dnf -y --setopt=skip_if_unavailable=False makecache --repo "openmixer-base-$b" --repo "openmixer-base-$b-noarch"
-          else
-            apt-get update -qq
-            apt-cache policy | grep -A1 "devel/$b/deb" || true
-          fi
-        done
 
     # a release unit reads its OWN members' versions (unit-pin.sh): the staging channel beside the root holds newer ones
     - if: inputs.unit != ''

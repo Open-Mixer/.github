@@ -4,7 +4,8 @@
 # Both build workflows record the base their build job ran on (a devel wave developed on ONE base, section 5; #395):
 # the `build` job of build-rpm.yml and of build-deb.yml calls actions/base-fingerprint AFTER the step that installed its
 # packages (the build action: the build dependencies are installed there), with the channel the job read (the
-# preflight's devel channel, else staging when the job added staging) and the base waves (the preflight's devel-base).
+# preflight's devel channel, else staging when the job added staging) and no base wave (one rolling devel channel, owner
+# ruling 2026-12-07: there is none to read).
 # Found 2026-12-03 on wave n28: #397 landed the action and the reader, and no workflow called it, so plugin-qualify's
 # dispatched ci.yml (run 47106116406) ended green with no base-fingerprint artifact and the merge door waited on it.
 # Sabotage: a copy of build-rpm.yml without the step must fail the first arm.
@@ -29,8 +30,8 @@ if 'needs.preflight.outputs.devel-channel' not in str(w.get('channel', '')) or "
     sys.exit('%s: base-fingerprint channel is not the devel channel, else staging: %r' % (wf, w.get('channel')))
 if str(w.get('container', '')).replace(' ', '') != '${{job.container.id}}':
     sys.exit('%s: base-fingerprint is not handed the job container (container: job.container.id): %r' % (wf, w.get('container')))
-if 'needs.preflight.outputs.devel-base' not in str(w.get('bases', '')):
-    sys.exit('%s: base-fingerprint bases is not the preflight devel-base: %r' % (wf, w.get('bases')))
+if str(w.get('bases', '')).strip():
+    sys.exit('%s: base-fingerprint is handed base waves (%r): the one devel channel has none' % (wf, w.get('bases')))
 P
 }
 for pair in build-rpm.yml:build-rpm build-deb.yml:build-deb; do
