@@ -50,10 +50,14 @@
 #               with no MATRIX_SET (a regeneration such as the prune of the channel repository), the pin guard judges the
 #               architectures release-matrix/matrix.sh says that matrix publishes, and a caller that wants the open wave's
 #               set passes the variable through. With MATRIX_SET, that set is the matrix.
-#   REFUSE_SERVED 'true' (a merge to devel, publish-rpms refuse-served): every package of <rpm dir> whose file name the tree
-#               holds already is refused, each one named, before anything is placed or signed. A republish is the next
-#               build number (build-number.sh), a new file name; a file the channel holds is never kept in place of the new
-#               build, nor replaced by it, so this refusal is reached only by a wrong build number.
+#   REPUBLISH_SERVED 'true' (a merge to devel, publish-rpms republish-served): the ONE devel channel devel/rolling
+#               publishes a build the moment it is built (owner 2026-12-08). PRE: the tree is <channel>/devel/rolling/rpm
+#               (channel-level.sh devel), else the run is refused before anything is placed: nothing reaches staging or
+#               production this way. A package whose file name the tree holds already is the SAME build when its header
+#               digest (SHA256HEADER, which signing does not touch) is the served one's: the served file is kept, byte for
+#               byte. ANOTHER build under that name REPLACES it (said: republished), is signed, and its directory's metadata
+#               is made again, so repomd.xml's checksum moves and a client refetches. POST: the metadata of every directory
+#               holding a file of this run lists it.
 #   BUILT_COMMIT the full commit a merge to devel built the real package from (publish-rpms built-commit): recorded in
 #               <tree>/built/$BUILT_NAME/<version>.commit by record-built.sh (BUILT_NAME: the caller's package-name, both kinds), which promote-staged reads
 #   NEWEST_ONLY 'true' (staging) keeps one staged build of a version: every other <version>-<release>.git... build of a
@@ -90,16 +94,33 @@ repo_file=${REPO_FILE:-$here/../../../packaging/openmixer-release/openmixer.repo
 
 mapfile -t found < <(find "$src" -name '*.rpm' | sort)
 [ "${#found[@]}" -gt 0 ] || [ "${EMPTY_OK:-}" = true ] || { echo "no rpm under $src" >&2; exit 1; }
-# a build number is published once: a file the channel holds already refuses the run, before anything is judged
-if [ "${REFUSE_SERVED:-}" = true ]; then
-    clash=0
+# devel/rolling republishes (owner 2026-12-08): the same build kept, another build under a served name replaces it
+republish_pre() { # <tree> <kind>: the tree is the one devel channel's, else a refusal naming it
+    local one
+    one=$("$(dirname "$(readlink -f "$0")")/../publish-rpms/channel-level.sh" devel) || exit 1
+    case $1 in
+        */"$one/$2") ;;
+        *) echo "REPUBLISH_SERVED is for $one/$2 alone, not ${1}: nothing reaches staging or production from a merge's republish, nothing was placed" >&2; exit 1 ;;
+    esac
+}
+same_build() { # <new rpm> <served rpm>: the same build, by the header digest signing leaves alone
+    local a b
+    a=$(rpm -qp --nosignature --qf '%{SHA256HEADER}' "$1" 2>/dev/null) || return 1
+    b=$(rpm -qp --nosignature --qf '%{SHA256HEADER}' "$2" 2>/dev/null) || return 1
+    [ -n "$a" ] && [ "$a" != '(none)' ] && [ "$a" = "$b" ]
+}
+if [ "${REPUBLISH_SERVED:-}" = true ]; then
+    republish_pre "$tree" rpm
     for f in ${found[@]+"${found[@]}"}; do
         while IFS= read -r held; do
-            echo "refused ${held#"$tree"/}: the channel holds it already: a republish is the next build number, never this name again (a wrong build number: build-number.sh), and a published file is never kept in place of the new build nor replaced by it" >&2
-            clash=1
+            if same_build "$f" "$held"; then
+                echo "kept   ${held#"$tree"/} (the same build is served already)"
+            else
+                rm -f "$held"
+                echo "republished ${held#"$tree"/}: another build under a served name replaces it in the devel channel"
+            fi
         done < <(find "$tree" -name "$(basename "$f")" 2>/dev/null | sort)
     done
-    [ "$clash" = 0 ] || { echo "files the channel holds, a wrong build number: nothing was placed or signed" >&2; exit 1; }
 fi
 # a package of one house organisation never goes into the other's channel (.github#224): judged on what this run would
 # place, a file name the tree does not hold yet, never on what it already serves
@@ -441,6 +462,22 @@ for dest in "${!dirs[@]}"; do
     fi
     echo "repodata ${dest#"$tree"/}"
 done
+
+# POST of a republish into devel/rolling: the metadata of every directory holding a file of this run lists it
+if [ "${REPUBLISH_SERVED:-}" = true ]; then
+    for f in ${found[@]+"${found[@]}"}; do
+        n=0
+        while IFS= read -r held; do
+            d=$(dirname "$held")
+            p=$(sed -n 's/.*<location href="\(repodata\/[^"]*primary\.xml[^"]*\)".*/\1/p' "$d/repodata/repomd.xml" | head -1)
+            case $p in *.zst) dec='zstd -dcq' ;; *.gz) dec='gzip -dc' ;; *.xz) dec='xz -dc' ;; *) dec=cat ;; esac
+            $dec "$d/$p" | grep -qF "href=\"$(basename "$f")\"" ||
+                { echo "POST: ${held#"$tree"/} is in the tree but its metadata does not list it" >&2; exit 1; }
+            n=$((n + 1))
+        done < <(find "$tree" -name "$(basename "$f")" 2>/dev/null | sort)
+        [ "$n" -gt 0 ] || { echo "POST: $(basename "$f") is nowhere in the tree after the publish" >&2; exit 1; }
+    done
+fi
 
 # the key file is what the channel served plus the signing key, never the signing key alone (channel-keys.sh);
 # openmixer.repo is the file openmixer-release installs, the same bytes (REPO_FILE: openmixer-staging.repo for staging)

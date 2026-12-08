@@ -399,11 +399,21 @@ files. The devel build is the real package at its real version, never a pre-rele
   REAL_ONLY=true`: a name carrying `.git`, `+git` or `~git` is a snapshot and does not count), naming the file. Bump
   the version on devel instead.
 - **The install check** takes the staged package of exactly that version.
-- **A file the channel holds is refused, never kept.** The staging publish of a merge to devel passes `refuse-served`
-  to `publish-rpms` and `publish-debs` (`REFUSE_SERVED=true` for `publish-tree.sh`): every package whose file the tree
-  already holds (the same file name; for a deb, in the same suite) is named and refuses the run before anything is
-  placed or signed. A release keeps a served file and says `kept`; a merge to devel has built its version once, so a
-  second build of it is an error, not a no-op.
+- **Published the moment it is built, into devel/rolling (owner 2026-12-08).** A merge to devel publishes its signed
+  build into the ONE devel channel, `devel/rolling/<kind>`, in the same run: no seed, no wave fold carries it there.
+  The preflight judges the version against `devel/rolling` ALONE (`already-served.sh ONLY_TREE=true`): a version
+  staging or the root serves but `devel/rolling` lacks is built and published (its build number the next of every
+  level, `build-number.sh`, so one number names one set of bytes everywhere). The publish passes `republish-served`
+  to `publish-rpms` and `publish-debs` (`REPUBLISH_SERVED=true` for `publish-tree.sh`): the SAME build already served
+  (rpm: the same `SHA256HEADER`, which signing does not touch; deb: the same bytes) is kept byte for byte, and ANOTHER
+  build under a served name REPLACES it, said `republished`, signed, its metadata made again so the `repomd.xml` /
+  `InRelease` checksum moves and a client refetches. Never refused there: devel is the internal channel, and the gate
+  is production (nothing reaches staging or the root until it works). PRE: `republish-served` aimed at any tree but
+  `devel/rolling/<kind>` is refused before anything is placed, naming `devel/rolling`. POST: the metadata of every
+  directory (rpm primary) or suite (deb `Packages`) holding a file of the run lists it; the install check then installs
+  it from `devel/rolling` in a clean container. `promote-wave` with `to: devel/rolling` is a DRIFT REPORT, never a
+  copy and never a gate: it lists each path a wave holds that `devel/rolling` lacks or holds with other bytes (also in
+  the job summary), writes nothing and exits 0 (`tests/publish-on-build.sh`).
 - **One publish per repository and kind at a time.** The publish job of a merge to devel runs in the concurrency group
   `devel-publish-<owner>/<repo>-rpm` (or `-deb`) with `cancel-in-progress: false`, not in the channel's `live` group:
   another repository's release never waits behind it, and `channel-push` repeats a push that lost a race on the new
@@ -429,8 +439,8 @@ files. The devel build is the real package at its real version, never a pre-rele
   merge published never make its failed DEB half a skip, nor the other way round. So:
   1. **A failure outside the code** (a runner, the network, a lost push race past its retries): rerun the failed jobs
      of the failed workflow, `gh run rerun <run id> --failed` (or "Re-run failed jobs"). The rerun builds and
-     publishes the same commit, its preflight finds its own kind unpublished, `refuse-served` refuses nothing of
-     the other kind, and `record-built.sh` records the same commit for it.
+     publishes the same commit, its preflight finds its own kind unpublished in `devel/rolling`, `republish-served`
+     keeps what the first attempt placed, and `record-built.sh` records the same commit for it.
   2. **A failure in the code** (the DEB does not build, its install check fails): fix forward. The pull request
      into devel carries the fix AND a version bump (`devel-bump-check` refuses it otherwise), and its merge builds
      and stages the new version, both kinds, from one commit.

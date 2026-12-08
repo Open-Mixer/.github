@@ -196,9 +196,16 @@ runs:
           [ -n "$PACKAGES" ] || { echo "::error::a merge to devel names no packages: cannot tell whether v$DEVEL_VERSION is published"; exit 1; }
           [ "$REPUBLISH" != true ] || { echo "::error::a merge to devel never republishes: a published version is never built again"; exit 1; }
           tree "v$DEVEL_VERSION" strict
-          rc=0; STAGING=true ON_SERVED=notice "$GITHUB_ACTION_PATH/already-served.sh" "v$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths || rc=$?
+          # PUBLISH ON BUILD (owner 2026-12-08): the merge publishes into the devel channel it builds for, devel/rolling, and
+          # is judged against that tree ALONE (ONLY_TREE): a version staging or the root serves but devel/rolling lacks is
+          # built and published, never skipped as published already, or devel/rolling would never hold it
+          rc=0; ONLY_TREE=true ON_SERVED=notice "$GITHUB_ACTION_PATH/already-served.sh" "v$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths || rc=$?
           case $rc in
-            0) echo "skip=false" >> "$GITHUB_OUTPUT"; echo "build-number=1" >> "$GITHUB_OUTPUT" ;;
+            # not in devel/rolling: the next build number of every level (build-number.sh), so one number names one set of
+            # bytes everywhere and a later promotion never meets other bytes under it
+            # shellcheck disable=SC2086 # PACKAGES is a list of names, split on purpose
+            0) echo "skip=false" >> "$GITHUB_OUTPUT"
+               echo "build-number=$("$GITHUB_ACTION_PATH/../publish-rpms/build-number.sh" "$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths)" >> "$GITHUB_OUTPUT" ;;
             3) ;;
             *) exit "$rc" ;;
           esac
@@ -212,11 +219,8 @@ runs:
             next=$("$GITHUB_ACTION_PATH/../publish-rpms/build-number.sh" "$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths)
             last=$((next - 1))
             [ -n "$NAME" ] && [ -n "$KIND" ] || { echo "::error::v$DEVEL_VERSION is published, and the preflight names no package-name and kind to read the record of its build by"; exit 1; }
-            rec=staging/$KIND/built/$NAME/$DEVEL_VERSION.commit built=''
-            # a wave's own record first: the build its devel channel serves
-            if [ -n "$devel_tree" ] && grep -qxF "$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit" /tmp/tree.paths; then
-              rec=$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit
-            fi
+            # the record of the build devel/rolling serves: the tree the merge publishes into, judged alone
+            rec=$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit built=''
             if grep -qxF "$rec" /tmp/tree.paths; then
               code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/built.commit -w '%{http_code}' \
                 -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github.raw" \

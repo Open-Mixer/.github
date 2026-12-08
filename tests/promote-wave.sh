@@ -26,8 +26,8 @@
 #   - a line names the packages of both kinds (run 46179480913, devel-wave-2026-11-27-bc2 line 13 omx-contract: rpm
 #     libomx-domain-devel, deb libomx-domain-dev, libomx-contract-dev deb only): a name only the other kind holds is
 #     named "no <kind> of <name> in the wave" and the line's packages of this kind move; a name on no kind is refused.
-#   - PROMOTE_TO=devel/rolling (the one devel channel) folds two waves into it with the same bytes, signed, and leaves
-#     staging and the waves' trees untouched.
+#   - PROMOTE_TO=devel/rolling (the one devel channel) REPORTS the drift of two waves (each path devel/rolling lacks),
+#     writes nothing anywhere, and exits 0: a merge's build publishes there itself (owner 2026-12-08).
 # Sabotage: promote-wave.sh with its other-bytes refusal taken out lets wave-b through, and this test goes red.
 # Runs as root in a throwaway Fedora (rpm) or Debian (deb) container: the client arm writes /etc.
 #
@@ -340,26 +340,18 @@ if PROMOTE_KEEP_STAGING=omx-zz=1.0 "$actions/promote-wave/promote-wave.sh" "$kin
 sums staging | cmp -s - "$work/staging.before" || fail "the refused keep-staging omx-zz=1.0 changed staging"
 ok "$kind: a line naming both kinds' packages moves this kind's and names the other kind's; a name on no kind is refused"
 
-# ---- the ONE devel channel (owner ruling 2026-12-07): PROMOTE_TO folds wave-a and wave-b, whose omx-lib 3.14.0 staging
-# refuses, into devel/rolling; staging and the waves' trees are untouched, the tree is indexed and signed as a devel tree
+# ---- the ONE devel channel (owner ruling 2026-12-07): a merge's build publishes into devel/rolling itself (owner
+# 2026-12-08), so PROMOTE_TO=devel/rolling REPORTS what each wave holds that devel/rolling lacks, writes nothing, exits 0
 one=$("$actions/publish-rpms/channel-level.sh" devel)
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -q --allow-empty -m before-rolling)
-sums staging devel/wave-a devel/wave-b > "$work/rolling.before"
 for w in wave-a wave-b; do
-    PROMOTE_TO=$one "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" "$w" "$key" > "$work/r.log" 2>&1 || { cat "$work/r.log"; fail "folding $w into $one failed"; }
-    grep -q "^promoted devel/$w/$kind -> $one/$kind: " "$work/r.log" || fail "folding $w does not say where it copied: $(cat "$work/r.log")"
+    PROMOTE_TO=$one "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" "$w" "$key" > "$work/r.log" 2>&1 || { cat "$work/r.log"; fail "the drift report of $w into $one is a gate"; }
+    grep -q "^drift devel/$w/$kind -> $one/$kind: [1-9][0-9]* missing" "$work/r.log" || fail "the drift report of $w does not count what $one lacks: $(cat "$work/r.log")"
 done
-for f in "${promoted[@]}" "$rec"; do cmp -s "$ch/$one/$kind/$f" "$ch/devel/wave-a/$kind/$f" || fail "$one/$kind/$f is not wave-a's bytes"; done
-cmp -s "$ch/$one/$kind/$clash" "$ch/devel/wave-b/$kind/$clash" || fail "$one/$kind/$clash is not wave-b's bytes"
-sums staging devel/wave-a devel/wave-b | cmp -s - "$work/rolling.before" || fail "folding into $one changed staging or a wave's tree"
-if [ "$kind" = rpm ]; then
-    [ -s "$ch/$one/rpm/fedora/45/noarch/repodata/repomd.xml.asc" ] || fail "$one/rpm's index is not signed"
-    grep -q "devel/${one#devel/}/rpm" "$ch/$one/rpm/openmixer-devel.repo" 2>/dev/null || [ ! -e "$ch/$one/rpm/openmixer-devel.repo" ] || fail "$one/rpm serves a repository file of another tree"
-else
-    grep -qx 'Label: OpenMixer-Devel' "$ch/$one/deb/debian/trixie/InRelease" || fail "$one/deb's index is not signed and labelled OpenMixer-Devel"
-    grep -qx "Filename: ./all/$(basename "${promoted[0]}")" "$ch/$one/deb/debian/trixie/Packages" || fail "$one/deb's index does not list $(basename "${promoted[0]}")"
-fi
-ok "$kind: wave-a and wave-b folded into $one, the same bytes, signed; staging and the waves' trees untouched"
+grep -qF "$one/$kind lacks $clash" "$work/r.log" || fail "the drift report of wave-b does not name $clash: $(cat "$work/r.log")"
+[ ! -e "$ch/$one" ] || fail "the drift report wrote $one"
+[ -z "$(cd "$ch" && git status --porcelain --untracked-files=all)" ] || fail "the drift report changed the channel: $(cd "$ch" && git status --porcelain)"
+ok "$kind: into $one promote-wave reports each wave's drift, names what $one lacks, writes nothing"
 # ---- USE (republish-unused-version §5): wave-u holds omx-lib 3.13.0, a version the channel root serves and staging does
 # not. With a USE record at production naming it, the promotion into staging is REFUSED, quoting the use, nothing copied;
 # with an unreadable record line, NOT MEASURED, refused; with no record, it is promoted and the wave's own used/ lines go

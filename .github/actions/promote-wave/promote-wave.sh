@@ -26,9 +26,10 @@
 # The environment: SKELETON (Fedora or Debian releases whose staging index must exist), SKELETON_ARCHES (deb),
 # CHANGELOGS_URL (deb: where staging's changelogs/ is served), as publish-rpms and publish-debs set them for staging.
 #
-# PROMOTE_TO (a level, default staging): where the wave is promoted. `staging` as above, or the ONE devel channel
-# (`channel-level.sh devel`, devel/rolling: owner ruling 2026-12-07, one rolling devel channel), which is how the
-# per-wave channels are folded into it, the same bytes, its metadata made again and signed by the same tree script.
+# PROMOTE_TO (a level, default staging): where the wave is promoted. `staging` as above. The ONE devel channel
+# (`channel-level.sh devel`, devel/rolling: owner ruling 2026-12-07) is never copied into: a merge's build publishes
+# there itself the moment it is built (owner 2026-12-08), so PROMOTE_TO=devel/rolling REPORTS the drift, each path of
+# the wave devel/rolling lacks or holds with other bytes, writes nothing and exits 0: a report, never a gate.
 # Any other level is refused by name, and so is the wave's own tree. Every refusal, comparison and report below names
 # the target tree where it says staging.
 #
@@ -192,6 +193,32 @@ if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
     recs=(${left[@]+"${left[@]}"})
     for s in ${superseded[@]+"${superseded[@]}"}; do echo "superseded $rel/$s: staging keeps its own build, published first; the wave's copy is not promoted"; done
     [ "${#pkgs[@]}" -gt 0 ] || { echo "promote-wave: nothing of $rel is left to promote once ${PROMOTE_KEEP_STAGING:+the kept versions }are left out"; exit 0; }
+fi
+
+# INTO THE ONE DEVEL CHANNEL THIS IS A DRIFT REPORT, NEVER A COPY AND NEVER A GATE (owner 2026-12-08: a merge's build
+# publishes into devel/rolling the moment it is built, build-rpm.yml / build-deb.yml republish-served): every package and
+# build record of the wave is compared with devel/rolling by path, and what devel/rolling lacks or holds with other bytes
+# is listed (and written to the job summary); nothing is written, and the exit is 0 whatever it finds
+if [ "$to" = "$one" ]; then
+    missing=0 differs=0 same=0
+    report=$(mktemp)
+    for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
+        if [ ! -e "$dst/$f" ]; then
+            echo "drift: $dst_rel lacks $f (the wave's $rel/$f)" >> "$report"; missing=$((missing + 1))
+        elif ! cmp -s "$src/$f" "$dst/$f"; then
+            echo "drift: $dst_rel/$f has other bytes than $rel/$f (a later build of the merge published it)" >> "$report"; differs=$((differs + 1))
+        else
+            same=$((same + 1))
+        fi
+    done
+    cat "$report"
+    echo "drift $rel -> $dst_rel: $missing missing, $differs with other bytes, $same the same; nothing was written (a report, never a gate)"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        { echo "### drift $rel -> $dst_rel"; echo; echo "$missing missing, $differs with other bytes, $same the same"; echo
+          sed 's/^/- /' "$report"; } >> "$GITHUB_STEP_SUMMARY"
+    fi
+    rm -f "$report"
+    exit 0
 fi
 
 # the wave's tree vouched for as a publish vouches for what it did not place, on a scratch copy (the tree is not written)

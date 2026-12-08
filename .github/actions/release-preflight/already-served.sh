@@ -14,6 +14,8 @@
 # to staging, so a version staged before is published already and is never built again (.github#289).
 # DEVEL_TREE=devel/<wave> reads that wave's devel channel, devel/<wave>/rpm and devel/<wave>/deb, as well (a run that
 # publishes into it: docs/release-operations.md, "The three channel levels"); another wave's tree is never read.
+# ONLY_TREE=true with DEVEL_TREE reads that tree ALONE: a path outside it is skipped (a merge to devel is judged against
+# devel/rolling, the tree it publishes into: what staging or the root serves and devel/rolling lacks is published there).
 # REAL_ONLY=true counts real builds alone: a file whose name carries a snapshot stamp (.git, +git, ~git) is skipped. A
 # dispatched staged run builds a snapshot of the tree's version, and a snapshot of a version published as a real build is
 # retired (.github#289): the version is bumped on devel instead.
@@ -31,6 +33,10 @@ while IFS= read -r path; do
   base=${path##*/} full=$path
   if [ "${REAL_ONLY:-false}" = true ]; then
     case $base in *.git*|*+git*|*~git*) continue ;; esac
+  fi
+  if [ "${ONLY_TREE:-false}" = true ]; then
+    [ -n "${DEVEL_TREE:-}" ] || { echo "::error::ONLY_TREE needs DEVEL_TREE, the tree judged alone" >&2; exit 2; }
+    case $path in "$DEVEL_TREE"/*) ;; *) continue ;; esac
   fi
   if [ -n "${DEVEL_TREE:-}" ]; then path=${path#"$DEVEL_TREE"/}; fi
   if [ "${STAGING:-false}" = true ]; then path=${path#staging/}; fi

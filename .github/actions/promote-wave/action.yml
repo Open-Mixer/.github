@@ -39,7 +39,7 @@ inputs:
     description: "one proven line of the wave, not the whole wave: the package names (or source package names), space separated, whose files, cells.tsv rows and build records move (promote-wave.sh PROMOTE_PACKAGES); empty promotes the whole wave"
     default: ''
   to:
-    description: "the level promoted into: staging (the default), or the ONE devel channel (channel-level.sh devel, devel/rolling), which folds a wave's channel into it (owner ruling 2026-12-07; promote-wave.sh PROMOTE_TO)"
+    description: "the level promoted into: staging (the default), or the ONE devel channel (channel-level.sh devel, devel/rolling), which only REPORTS the drift (what the wave holds that devel/rolling lacks) and writes nothing: a merge's build publishes there itself (owner 2026-12-08; promote-wave.sh PROMOTE_TO)"
     default: staging
   keep-staging:
     description: "<name>=<version>, space separated: a version built twice before the build-once fix, staging's build kept and the wave's copy reported superseded, never promoted (promote-wave.sh PROMOTE_KEEP_STAGING); every other clash still refuses"
@@ -48,7 +48,7 @@ inputs:
 outputs:
   commit:
     description: the commit pushed to the channel; empty when nothing was pushed
-    value: ${{ steps.push-rpm.outputs.commit || steps.push-deb.outputs.commit || steps.push-rpm-devel.outputs.commit || steps.push-deb-devel.outputs.commit }}
+    value: ${{ steps.push-rpm.outputs.commit || steps.push-deb.outputs.commit }}
 
 runs:
   using: composite
@@ -137,19 +137,6 @@ runs:
         what: staging/rpm
         rebuild: '"$PROMOTE_WAVE_ACTION/promote-wave.sh" rpm build/channel "${{ inputs.wave }}" "$OPENMIXER_GPG_KEY_ID"'
 
-    # the one devel channel (PROMOTE_TO, promote-wave.sh refuses any other level): its literal tree, ONE-DEVEL-MARK
-    - id: push-rpm-devel
-      uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
-      if: inputs.sign == 'true' && inputs.kind == 'rpm' && inputs.to != 'staging'
-      with:
-        publish-token: ${{ inputs.publish-token }}
-        site-gpg-key: ${{ inputs.site-gpg-key }}
-        channel: ${{ inputs.channel }}
-        branch: ${{ inputs.branch }}
-        tag: ${{ format('promote devel/{0} -> {1}', inputs.wave, inputs.to) }}
-        what: devel/rolling/rpm
-        rebuild: '"$PROMOTE_WAVE_ACTION/promote-wave.sh" rpm build/channel "${{ inputs.wave }}" "$OPENMIXER_GPG_KEY_ID"'
-
     - id: push-deb
       uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
       if: inputs.sign == 'true' && inputs.kind == 'deb' && inputs.to == 'staging'
@@ -160,17 +147,4 @@ runs:
         branch: ${{ inputs.branch }}
         tag: ${{ format('promote devel/{0} -> {1}', inputs.wave, inputs.to) }}
         what: staging/deb
-        rebuild: '"$PROMOTE_WAVE_ACTION/promote-wave.sh" deb build/channel "${{ inputs.wave }}" "$OPENMIXER_GPG_KEY_ID"'
-
-    # the one devel channel (PROMOTE_TO, promote-wave.sh refuses any other level): its literal tree, ONE-DEVEL-MARK
-    - id: push-deb-devel
-      uses: Open-Mixer/.github/.github/actions/channel-push@openmixer-v1
-      if: inputs.sign == 'true' && inputs.kind == 'deb' && inputs.to != 'staging'
-      with:
-        publish-token: ${{ inputs.publish-token }}
-        site-gpg-key: ${{ inputs.site-gpg-key }}
-        channel: ${{ inputs.channel }}
-        branch: ${{ inputs.branch }}
-        tag: ${{ format('promote devel/{0} -> {1}', inputs.wave, inputs.to) }}
-        what: devel/rolling/deb
         rebuild: '"$PROMOTE_WAVE_ACTION/promote-wave.sh" deb build/channel "${{ inputs.wave }}" "$OPENMIXER_GPG_KEY_ID"'

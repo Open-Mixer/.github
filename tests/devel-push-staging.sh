@@ -135,10 +135,13 @@ for wf in sys.argv[1:]:
                 fails.append(f"{wf}: {run}: the bump check runs={not (run == 'a pull request into devel')}")
             if bump[0]["with"].get("token") != "${{ github.token }}" or "PAGES_TOKEN" in str(bump[0]):
                 fails.append(f"{wf}: the bump check does not read the channel with github.token alone")
-        # F2: a merge to devel refuses a file the channel holds, and publishes in a group of its repository and kind
-        refuse = truthy(ev(staging_pub["with"].get("refuse-served", "false"), c))
-        if refuse != (run == "a push to devel"):
-            fails.append(f"{wf}: {run}: the staging publish's refuse-served={refuse}")
+        # F2: a merge to devel republishes into devel/rolling (owner 2026-12-08: never refused there), and publishes in a
+        # group of its repository and kind
+        if "refuse-served" in staging_pub["with"]:
+            fails.append(f"{wf}: the staging publish still passes refuse-served")
+        repub = truthy(ev(staging_pub["with"].get("republish-served", "false"), c))
+        if repub != (run == "a push to devel"):
+            fails.append(f"{wf}: {run}: the staging publish's republish-served={repub}")
         group = re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(ev(m.group(1), c)), str(jobs["publish"]["concurrency"]["group"]))
         want_group = {"a push to devel": f"devel-publish-Open-Mixer/omx-a-{kind}",
                       "a staged dispatch": "publish-Open-Mixer/open-mixer.github.io-live"}.get(run, "publish-Open-Mixer/open-mixer.github.io-4242")
@@ -243,6 +246,17 @@ STAGING=true DEVEL_TREE=devel/wave-a bash "$served" v1.2.0 omx-a < "$t/tree" > "
 STAGING=true DEVEL_TREE=devel/wave-a bash "$served" v1.5.0 omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "another wave's tree refused wave-a's version"; }
 STAGING=true bash "$served" v1.4.0 omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "a staging merge read a wave's devel tree"; }
 echo "a wave's merge is refused by a version its own devel tree or staging holds, never by another wave's: ok"
+# the merge to devel as the preflight judges it now (ONLY_TREE, owner 2026-12-08): devel/rolling ALONE, the tree it
+# publishes into; a version staging, the root or a wave serves and devel/rolling lacks is published there
+printf '%s\n' devel/rolling/rpm/fedora/45/x86_64/omx-a-1.6.0-1.fc45.x86_64.rpm >> "$t/tree"
+for v in v1.1.0 v1.2.0 v1.4.0; do
+    ONLY_TREE=true DEVEL_TREE=devel/rolling ON_SERVED=notice bash "$served" "$v" omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "ONLY_TREE: $v, which devel/rolling lacks, was judged served"; }
+done
+rc=0; ONLY_TREE=true DEVEL_TREE=devel/rolling ON_SERVED=notice bash "$served" v1.6.0 omx-a < "$t/tree" > "$t/out" 2>&1 || rc=$?
+[ "$rc" = 3 ] || { cat "$t/out"; fail "ONLY_TREE: v1.6.0, which devel/rolling serves, was not judged served (rc $rc)"; }
+rc=0; ONLY_TREE=true bash "$served" v1.6.0 omx-a < "$t/tree" > "$t/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || { cat "$t/out"; fail "ONLY_TREE without DEVEL_TREE was not refused (rc $rc)"; }
+echo "a merge to devel is judged against devel/rolling alone: what staging, the root or a wave serve is published there: ok"
 
 # ---- 3. the promotion copies the staged real package, checksum for checksum
 ch=$t/channel; s=$ch/staging/rpm/fedora/45; d=$ch/staging/deb/debian/trixie
@@ -356,41 +370,29 @@ vcheck deb false 0123abc - || { cat "$t/v.out"; fail "verify-deb found no snapsh
 grep -qx 'install -y --no-install-recommends omx-a=1.2.0+git1700000000.0123abc' "$t/state/apt.log" || { cat "$t/state/apt.log"; fail "verify-deb did not pin the snapshot of the commit"; }
 echo "promote-staged's install checks take the real package of a real promotion, and the snapshot of its commit otherwise: ok"
 
-# ---- 7. a merge to devel REFUSES a file the channel already holds, never keeps it (F2): with REFUSE_SERVED=true both
-#      tree scripts check every file up front and refuse, naming each one, before anything is placed or signed. The
-#      staging publish step of each workflow passes refuse-served for a push to devel alone (section 1 evaluates it).
+# ---- 7. a merge to devel REPUBLISHES in devel/rolling (owner 2026-12-08), and only there: with REPUBLISH_SERVED=true a
+#      tree that is not devel/rolling/<kind> is refused before anything is placed, naming devel/rolling. The behaviour in
+#      devel/rolling (the same build kept, another build replacing it, the metadata made again) is
+#      tests/publish-on-build.sh's. Both publish actions hand republish-served to their tree script and its rebuild.
 for kind in rpm deb; do
-    tr=$t/refuse-$kind; rm -rf "$tr"; mkdir -p "$tr/src/trixie"
-    if [ "$kind" = rpm ]; then
-        held=fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm; held2=fedora/45/SRPMS/omx-a-1.2.0-1.fc45.src.rpm
-        new=omx-a-devel-1.2.0-1.fc45.x86_64.rpm; srcd=$tr/src
-    else
-        held=debian/trixie/amd64/omx-a_1.2.0_amd64.deb; held2=debian/trixie/all/omx-a-data_1.2.0_all.deb
-        new=omx-a-dev_1.2.0_amd64.deb; srcd=$tr/src/trixie
-    fi
-    mkdir -p "$tr/tree/$(dirname "$held")" "$tr/tree/$(dirname "$held2")"
-    echo served > "$tr/tree/$held"; echo served > "$tr/tree/$held2"
-    echo rebuilt > "$srcd/$(basename "$held")"; echo rebuilt > "$srcd/$(basename "$held2")"; echo new > "$srcd/$new"
-    # the same deb file name in another suite is not this suite's file
-    [ "$kind" = rpm ] || { mkdir -p "$tr/tree/debian/bookworm/amd64"; echo other > "$tr/tree/debian/bookworm/amd64/$new"; }
-    REFUSE_SERVED=true bash "$root/.github/actions/publish-${kind}s/publish-tree.sh" "$tr/tree" "$tr/src" > "$tr/log" 2>&1 &&
-        { cat "$tr/log"; fail "publish-${kind}s: a merge to devel over files the channel holds was published"; }
-    for h in "$held" "$held2"; do
-        grep -qF "refused $h: the channel holds it already" "$tr/log" || { cat "$tr/log"; fail "publish-${kind}s: the refusal does not name $h"; }
-        [ "$(cat "$tr/tree/$h")" = served ] || fail "publish-${kind}s: the served $h was replaced"
+    tr=$t/republish-$kind; rm -rf "$tr"; mkdir -p "$tr/src/trixie" "$tr/tree"
+    if [ "$kind" = rpm ]; then echo x > "$tr/src/omx-a-1.2.0-1.fc45.x86_64.rpm"; else echo x > "$tr/src/trixie/omx-a_1.2.0_amd64.deb"; fi
+    for dest in "$tr/tree/staging/$kind" "$tr/tree/$kind"; do
+        REPUBLISH_SERVED=true bash "$root/.github/actions/publish-${kind}s/publish-tree.sh" "$dest" "$tr/src" > "$tr/log" 2>&1 &&
+            { cat "$tr/log"; fail "publish-${kind}s: a republish into ${dest#"$tr"/tree/} was taken"; }
+        grep -qF "REPUBLISH_SERVED is for devel/rolling/$kind alone" "$tr/log" || { cat "$tr/log"; fail "publish-${kind}s: the refusal does not name devel/rolling"; }
     done
-    grep -qF "refused" <(grep -F "$new" "$tr/log") && fail "publish-${kind}s: $new, which the channel does not hold, was refused"
-    [ ! -e "$tr/tree/$(dirname "$held")/$new" ] || fail "publish-${kind}s: $new was placed although the run refused"
+    [ -z "$(find "$tr/tree" -type f)" ] || fail "publish-${kind}s: a refused republish placed files"
 done
-python3 -I - "$root" <<'PY2' || fail "a publish action does not hand refuse-served to its tree script and its lost-race rebuild"
+python3 -I - "$root" <<'PY2' || fail "a publish action does not hand republish-served to its tree script and its lost-race rebuild"
 import sys, yaml
 for kind in ("rpm", "deb"):
     steps = yaml.safe_load(open(f"{sys.argv[1]}/.github/actions/publish-{kind}s/action.yml"))["runs"]["steps"]
-    hits = [s for s in steps if s.get("env", {}).get("REFUSE_SERVED_IN") == "${{ inputs.refuse-served }}"
-            and 'echo "REFUSE_SERVED=$REFUSE_SERVED_IN" >> "$GITHUB_ENV"' in s.get("run", "")]
+    hits = [s for s in steps if s.get("env", {}).get("REPUBLISH_SERVED_IN") == "${{ inputs.republish-served }}"
+            and 'echo "REPUBLISH_SERVED=$REPUBLISH_SERVED_IN" >> "$GITHUB_ENV"' in s.get("run", "")]
     assert len(hits) == 1, kind
 PY2
-echo "a merge to devel refuses, naming each, the files the channel holds already, and places nothing: ok"
+echo "a merge to devel republishes in devel/rolling alone: aimed at staging or the root it is refused, naming it: ok"
 
 # ---- 8. the pull request into devel REPORTS a change to a package whose version is published (owner 2026-12-05: a
 #      merge never raises the version; the one raise is at publish, by one script): the workflow's own bump step, run on a
