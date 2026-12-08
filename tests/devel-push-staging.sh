@@ -162,91 +162,59 @@ for wf in sys.argv[1:]:
                          ("the install check runs", jobs["verify"]["if"])):
                 if not truthy(ev(e, c)):
                     fails.append(f"{wf}: a push to devel with OMX_DEVEL_MATRIX=rpm-x86_64: {n} is off")
-    # the wave's devel channel (.github#329): with the repository's OMX_DEVEL_CHANNEL set (devel-chain.sh sets it before
-    # the line's green-merge), a pull request into devel builds against devel/<wave> exactly as the merge's push does;
-    # a pull request into main, a push to main and a tag never read it. The level step's script runs as written.
+    # the ONE rolling devel channel (owner ruling 2026-12-07; .github#329 made a pull request into devel read what the
+    # merge's push reads): a push to devel and a pull request into devel read devel/rolling, whatever the repository's
+    # OMX_DEVEL_CHANNEL / OMX_DEVEL_BASE still say (omx-plugins#243's CI read the wave n36 and four base waves from them,
+    # 2026-12-08); a pull request into main, a push to main and a tag never read a devel channel. The level step's
+    # script runs as written.
     level = step("preflight", lambda s: s.get("id") == "level")
     if level is not None:
         lruns = dict(RUNS, **{"a pull request into main": ("pull_request", "refs/pull/2/merge", "main", False, False),
                               "a pull_request_target into devel": ("pull_request_target", "refs/heads/devel", "devel", False, False)})
-        wants = {"a push to devel": "devel/wave-a", "a pull request into devel": "devel/wave-a",
-                 "a pull_request_target into devel": "devel/wave-a"}
-        for run, (event, ref, base, staged, publish) in lruns.items():
-            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": base,
-                                               "inputs.staged": staged, "inputs.publish": publish,
-                                               "inputs.channel-level": "", "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": ""})
+        wants = {"a push to devel": "devel/rolling", "a pull request into devel": "devel/rolling",
+                 "a pull_request_target into devel": "devel/rolling", "a staged dispatch": ""}
+        def render(c):
             env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level["env"].items()}
-            with tempfile.NamedTemporaryFile("r") as out:
-                p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
-                                   capture_output=True, text=True)
-                got = re.findall(r"^devel=(.*)$", open(out.name).read(), re.M)
-            want = wants.get(run, "")
-            if p.returncode != 0 or got != [want]:
-                fails.append(f"{wf}: {run} with OMX_DEVEL_CHANNEL=devel/wave-a: the level step exit {p.returncode}, devel={got}, "
-                             f"want exit 0 devel={want!r} ({p.stdout.strip()} {p.stderr.strip()})")
-        # a wave's BASE waves (OMX_DEVEL_BASE, set by devel-chain.sh DC_BASE_CHANNEL beside OMX_DEVEL_CHANNEL): a wave one
-        # step behind another reads that wave's tree below its own and above staging, only where it reads its own; a base
-        # that is not devel/[a-z0-9-]+, or names the wave itself, is refused by name
-        def render(run, devel, base):
-            event, ref, br, staged, publish = lruns[run]
-            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": br,
-                                               "inputs.staged": staged, "inputs.publish": publish, "inputs.channel-level": "",
-                                               "vars.OMX_DEVEL_CHANNEL": devel, "vars.OMX_DEVEL_BASE": base})
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level["env"].items()}
-            with tempfile.NamedTemporaryFile("r") as out:
-                p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
-                                   capture_output=True, text=True)
-                return p, re.findall(r"^base=(.*)$", open(out.name).read(), re.M)
-        for run in lruns:
-            p, got = render(run, "devel/wave-a", "devel/wave-b devel/wave-c")
-            want = "devel/wave-b devel/wave-c" if run in wants else ""
-            if p.returncode != 0 or got != [want]:
-                fails.append(f"{wf}: {run} with OMX_DEVEL_BASE='devel/wave-b devel/wave-c': the level step exit {p.returncode}, "
-                             f"base={got}, want exit 0 base={want!r} ({p.stderr.strip()})")
-        # a staging dry run that names the repository's wave (channel-level = OMX_DEVEL_CHANNEL: a wave line's ci.yml
-        # dispatched off main, devel wave 2026-11-27-n3, omx-plugins#124) reads that wave's base waves with it, as the
-        # merge's push will; a channel-level naming another wave reads none
-        def dry(named, devel, base):
-            c = dict(ctx("a push to main"), **{"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/lane/x",
-                                               "github.base_ref": "", "inputs.staged": False, "inputs.publish": False,
-                                               "inputs.staging": True, "inputs.channel-level": named,
-                                               "vars.OMX_DEVEL_CHANNEL": devel, "vars.OMX_DEVEL_BASE": base})
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level_env.items()}
             with tempfile.NamedTemporaryFile("r") as out:
                 p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
                                    capture_output=True, text=True)
                 o = open(out.name).read()
                 return p, re.findall(r"^devel=(.*)$", o, re.M), re.findall(r"^base=(.*)$", o, re.M)
-        level_env = level["env"]
-        p, gd, gb = dry("devel/wave-a", "devel/wave-a", "devel/wave-b")
-        if p.returncode != 0 or gd != ["devel/wave-a"] or gb != ["devel/wave-b"]:
-            fails.append(f"{wf}: a staging dry run with channel-level devel/wave-a, the repository's wave: exit {p.returncode}, "
-                         f"devel={gd} base={gb}, want devel/wave-a with its base devel/wave-b ({p.stderr.strip()})")
-        p, gd, gb = dry("devel/wave-z", "devel/wave-a", "devel/wave-b")
-        if p.returncode != 0 or gb != [""]:
-            fails.append(f"{wf}: a staging dry run naming another wave (devel/wave-z) read the repository's base: base={gb}")
-        p, got = render("a push to devel", "", "devel/wave-b")
-        if p.returncode != 0 or got != [""]:
-            fails.append(f"{wf}: a base with no wave of its own is read: exit {p.returncode} base={got}")
-        for bad in ("devel/wave-a", "devel/Wave_B", "staging", "devel/../rpm"):
-            p, got = render("a push to devel", "devel/wave-a", bad)
-            if p.returncode == 0 or bad not in p.stdout + p.stderr:
-                fails.append(f"{wf}: OMX_DEVEL_BASE={bad!r} beside devel/wave-a was not refused by name (exit {p.returncode}, base={got})")
-        if "devel-base" not in jobs["preflight"].get("outputs", {}):
-            fails.append(f"{wf}: the preflight has no devel-base output")
-        # every add-openmixer that reads the wave's channel reads its base waves with it, under the same condition
+        for run, (event, ref, base, staged, publish) in lruns.items():
+            # the variables a wave tool left behind are modelled set: an expression that still reads them fails ev()'s
+            # model check by name only if absent, so they are present and must not move the answer
+            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": base,
+                                               "inputs.staged": staged, "inputs.publish": publish, "inputs.channel-level": "",
+                                               "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": "devel/wave-b"})
+            p, got, gb = render(c)
+            want = wants.get(run, "")
+            if p.returncode != 0 or got != [want] or gb not in ([], [""]):
+                fails.append(f"{wf}: {run} with OMX_DEVEL_CHANNEL=devel/wave-a OMX_DEVEL_BASE=devel/wave-b: the level step exit "
+                             f"{p.returncode}, devel={got} base={gb}, want exit 0 devel={want!r} and no base "
+                             f"({p.stdout.strip()} {p.stderr.strip()})")
+        # a staging dry run that names a wave's tree (a wave line's ci.yml dispatched off main, devel wave 2026-11-27-n3,
+        # omx-plugins#124) reads the one channel instead, by name, and no base
+        c = dict(ctx("a push to main"), **{"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/lane/x",
+                                           "github.base_ref": "", "inputs.staged": False, "inputs.publish": False,
+                                           "inputs.staging": True, "inputs.channel-level": "devel/wave-a",
+                                           "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": "devel/wave-b"})
+        p, gd, gb = render(c)
+        if p.returncode != 0 or gd != ["devel/rolling"] or gb not in ([], [""]) or "wave-a" not in p.stdout + p.stderr:
+            fails.append(f"{wf}: a staging dry run with channel-level devel/wave-a: exit {p.returncode}, devel={gd} base={gb}, "
+                         f"want devel/rolling, no base, the wave named ({p.stdout.strip()} {p.stderr.strip()})")
+        if "devel-base" in jobs["preflight"].get("outputs", {}):
+            fails.append(f"{wf}: the preflight still has a devel-base output: a base wave is handed on")
+        # no add-openmixer reads a base wave
         for jn, job in jobs.items():
             for s in job.get("steps", []):
                 w = s.get("with") or {}
-                if "add-openmixer" in str(s.get("uses", "")) and "devel-channel" in w:
-                    dc = str(w["devel-channel"]); db = str(w.get("devel-base", ""))
-                    if db != dc.replace("devel-channel", "devel-base"):
-                        fails.append(f"{wf}: job {jn}: add-openmixer reads devel-channel {dc!r} but devel-base {db!r}")
+                if "add-openmixer" in str(s.get("uses", "")) and "devel-base" in w:
+                    fails.append(f"{wf}: job {jn}: add-openmixer still reads devel-base {w['devel-base']!r}")
 if fails:
     print("\n".join(f"FAIL: {f}" for f in fails), file=sys.stderr); sys.exit(1)
 print("a push to devel publishes the real build to staging; a pull request publishes nothing; tags unchanged: ok")
 print("OMX_DEVEL_MATRIX=rpm-x86_64: a push to devel stages and install-checks the quick rpm, runs no deb job; other runs unchanged: ok")
-print("OMX_DEVEL_CHANNEL: a push to devel and a pull request into devel read the wave's channel; a pull request into main, main and a tag never: ok")
+print("the one devel channel: a push to devel and a pull request into devel read devel/rolling whatever the variables say, no base; main and a tag never: ok")
 PY
 
 t=$(mktemp -d "${TMPDIR:-/tmp}/devel-push-staging.XXXXXX"); trap 'rm -rf -- "$t"' EXIT

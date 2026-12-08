@@ -4,14 +4,19 @@
 # ONE rolling devel channel (owner ruling 2026-12-07): every merge to a repository's devel publishes into the one devel
 # channel, every pull request into devel reads it, and nothing chooses a per-wave channel or a base wave. Proves:
 #   - channel-level.sh devel names it (devel/rolling) and its trees are devel/rolling/{rpm,deb}: the one declaration;
-#   - build-rpm.yml and build-deb.yml resolve a merge to devel, or a pull request into devel, with no channel-level and
-#     no repository variable to exactly that level (their literal is the declaration's, never a second spelling);
-#   - add-openmixer reads it on a pull request into devel and on a push to devel when its caller names no devel
-#     channel, keeps a channel its caller names, and reads none for a pull request into main or another channel's
-#     release package (devel-level.sh);
+#   - build-rpm.yml and build-deb.yml resolve a merge to devel, or a pull request into devel, to exactly that level
+#     (their literal is the declaration's, never a second spelling), read no repository variable choosing a channel
+#     (OMX_DEVEL_CHANNEL) or a base wave (OMX_DEVEL_BASE), and their level step turns a channel-level naming another
+#     devel tree into the one channel, by name, with no base;
+#   - add-openmixer reads it on a pull request into devel (or a dispatch of its head) and on a push to devel, reads it
+#     too in place of any other devel channel its caller names (omx-plugins#243's CI, 2026-12-08, still read the wave
+#     n36 and four base waves from the repository's variables, and omx-clap-core#262 built on another set), never
+#     reads a base wave (devel-base is named and ignored), and reads none for a pull request into main or another
+#     channel's release package (devel-level.sh);
 #   - promote-wave folds a wave's channel into it (PROMOTE_TO) and refuses any other target by name, and the wave's own
 #     tree as a target.
-# Sabotage: a build-rpm.yml whose LEVEL falls back to '' again, or a devel-level.sh that ignores DEVEL_PR, goes red here.
+# Sabotage: a build-rpm.yml whose LEVEL falls back to '' again or reads vars.OMX_DEVEL_CHANNEL again, a devel-level.sh
+# that ignores DEVEL_PR or keeps a named wave, and an add-openmixer that adds a base wave again, each go red here.
 #
 #   one-devel-channel.sh
 set -euo pipefail
@@ -33,11 +38,25 @@ ok "channel-level.sh devel: $one, trees $one/rpm and $one/deb"
 # the LEVEL of a staged run: a merge to devel or a pull request into devel with no channel-level and no variable
 for wf in build-rpm.yml build-deb.yml; do
     line=$(grep -E '^ +LEVEL: \$\{\{ inputs\.channel-level' "$gh/workflows/$wf") || fail "$wf: no LEVEL line in the level step"
-    grep -qF "(vars.OMX_DEVEL_CHANNEL || '$one')" <<<"$line" \
-        || fail "$wf: a run into devel with no variable does not resolve to $one: $line"
+    grep -qF "&& '$one' ||" <<<"$line" || fail "$wf: a run into devel does not resolve to $one: $line"
     lits=$(grep -oE "'devel/[a-z0-9-]+'" <<<"$line" | sort -u | tr -d "'")
     [ "$lits" = "$one" ] || fail "$wf: the LEVEL line spells another devel level ($lits), not the declaration's $one"
-    ok "$wf: a merge to devel or a pull request into devel reads $one"
+    ! grep -nE 'vars\.OMX_DEVEL_(CHANNEL|BASE)' "$gh/workflows/$wf" \
+        || fail "$wf: a repository variable still chooses a devel channel or a base wave (owner ruling 2026-12-07)"
+    ! grep -nE 'outputs\.devel-base|outputs\.base\b' "$gh/workflows/$wf" || fail "$wf: a base wave is still handed on"
+    # the level step itself, as written: a channel-level naming a wave's tree reads the one channel, by name, no base
+    python3 -I "$here/run_step.py" "$root" "$gh/workflows/$wf" preflight id=level "$work/level.sh" >/dev/null \
+        || fail "$wf: the level step could not be extracted"
+    for named in devel/devel-wave-2026-12-07-n36 devel-wave-2026-12-07-n36 "$one"; do
+        : > "$work/out"
+        msg=$(env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" LEVEL="$named" STAGED=false STAGING=true DEVEL_PR=false \
+            CANDIDATE= SHA=c0ffee BASE=devel/devel-wave-2026-12-05-n35 bash "$work/level.sh" 2>&1) \
+            || fail "$wf: the level step refused channel-level $named: $msg"
+        got=$(sed -n 's/^devel=//p' "$work/out") base=$(sed -n 's/^base=//p' "$work/out")
+        [ "$got" = "$one" ] && [ -z "$base" ] || fail "$wf: channel-level $named reads devel='$got' base='$base', not $one alone"
+        [ "$named" = "$one" ] || grep -qF "${named#devel/}" <<<"$msg" || fail "$wf: channel-level $named was replaced silently: $msg"
+    done
+    ok "$wf: a merge to devel or a pull request into devel reads $one; no variable, no base, a named wave reads $one by name"
 done
 
 # add-openmixer: which devel channel a run reads
@@ -56,9 +75,22 @@ level "$one" RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false
 level "$one" RELEASE_PACKAGE=openmixer-release DEVEL_PR=false PUSH_DEVEL=true
 level ''     RELEASE_PACKAGE=openmixer-release DEVEL_PR=false PUSH_DEVEL=false
 level ''     RELEASE_PACKAGE=freereac-release DEVEL_PR=true PUSH_DEVEL=false
-level devel/devel-wave-x-n1 WAVE=devel-wave-x-n1 RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false
-level devel/devel-wave-x-n1 WAVE=devel/devel-wave-x-n1 RELEASE_PACKAGE=openmixer-release DEVEL_PR=false PUSH_DEVEL=false
-ok "add-openmixer: a run into devel reads $one; a named channel is kept; a run into main and another channel read none"
+level "$one" WAVE=devel-wave-x-n1 RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false
+level "$one" WAVE=devel/devel-wave-x-n1 RELEASE_PACKAGE=openmixer-release DEVEL_PR=false PUSH_DEVEL=false
+level "$one" WAVE=devel/devel-wave-x-n1 BASES='devel/devel-wave-x-n0 devel-wave-x-n9' RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false
+level "$one" WAVE="$one" RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false
+# a named wave and named bases are said, never dropped silently (refuse or report)
+msg=$(env -i PATH="$PATH" GITHUB_OUTPUT="$work/out" WAVE=devel/devel-wave-x-n1 BASES='devel/devel-wave-x-n0 devel-wave-x-n9' \
+    RELEASE_PACKAGE=openmixer-release DEVEL_PR=true PUSH_DEVEL=false "$dl")
+grep -q '::warning::.*devel-wave-x-n1' <<<"$msg" || fail "devel-level.sh dropped the caller's devel-channel without a warning: $msg"
+grep -q '::warning::.*devel-wave-x-n0.*devel-wave-x-n9' <<<"$msg" || fail "devel-level.sh dropped the caller's devel-base without a warning: $msg"
+# add-openmixer adds no base wave: no step reads devel-base but devel-level.sh (which names it), none adds a base tree
+act=$gh/actions/add-openmixer/action.yml
+n=$(grep -cF 'inputs.devel-base' "$act") || true
+[ "$n" = 1 ] && sed -n '/- id: devel$/,/devel-level\.sh/p' "$act" | grep -qF 'inputs.devel-base' \
+    || fail "add-openmixer: inputs.devel-base is read outside devel-level.sh ($n readers): a base wave is still added"
+! grep -nE 'BASE=true|openmixer-base-' "$act" || fail "add-openmixer: a step still adds a base wave's tree"
+ok "add-openmixer: a run into devel reads $one, also in place of a named wave; no base wave; a run into main and another channel read none"
 
 # promote-wave: the target is staging or the one devel channel, never another tree
 pw=$gh/actions/promote-wave/promote-wave.sh
