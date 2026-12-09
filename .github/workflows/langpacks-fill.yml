@@ -20,7 +20,7 @@ name: langpacks-fill
 # reached by dispatching ci.yml on the lane branch that has an OPEN same-repository pull request into the default
 # branch. A first step reads that pull request (pulls?head=<owner>:<ref>&state=open: exactly one, not a fork, base the
 # default branch) and fails by name when there is not one; on a KEPT ref (the default branch, main, openmixer-v*, release/*,
-# settle/*, wave-verify/*: a release, or devel-chain's end-of-wave verify dispatch that has no pull request; not a misuse) it skips cleanly with kept=true, every later step is guarded by it and nothing is
+# settle/*, wave-verify/*, wave/*: a release, or devel-chain's end-of-wave verify dispatch that has no pull request; not a misuse) it skips cleanly with kept=true, every later step is guarded by it and nothing is
 # ever pushed there (fill.py's own kept_ref refusal stays as the last guard); otherwise the push goes to that same ref
 # only. The langpacks action fills and pushes signed to it, or names the gaps and fails.
 on:
@@ -85,7 +85,7 @@ jobs:
               print("::error::langpacks fill: " + why); sys.exit(1)
           if e.get("GITHUB_REF_TYPE") != "branch":
               refuse("the dispatched ref %s is not a branch" % ref)
-          if ref == e["DEFAULT_BRANCH"] or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/", "wave-verify/")):
+          if ref == e["DEFAULT_BRANCH"] or ref == "main" or ref.startswith(("openmixer-v", "release/", "settle/", "wave-verify/", "wave/")):
               # a release is not a misuse: skip cleanly, say so, and let every later step see kept=true
               open(e["GITHUB_OUTPUT"], "a").write("kept=true\n")
               print("fill skipped: %s is a kept ref; no strings are filled on a release or wave-verify branch" % ref)
