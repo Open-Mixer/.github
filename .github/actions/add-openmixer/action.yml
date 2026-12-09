@@ -65,6 +65,9 @@ runs:
         RELEASE_PACKAGE: ${{ inputs.release-package }}
       run: |
         set -euo pipefail
+        # a channel on the cluster (pkg.0cs.lan) is read over TLS the cluster CA signed: trust it first, from the runner's
+        # OMX_CLUSTER_CA_PEM; the step only runs for such a base, so a channel elsewhere needs nothing (cluster-ca.sh)
+        case $BASE_URL in *.0cs.lan|*.0cs.lan/*|*.0cs.lan:*) "$GITHUB_ACTION_PATH/cluster-ca.sh" ;; esac
         [[ $RELEASE_PACKAGE =~ ^[a-z0-9]+-release$ ]] || { echo "::error::release-package '$RELEASE_PACKAGE' is not <channel>-release"; exit 1; }
         channel=${RELEASE_PACKAGE%-release}
         if command -v dnf >/dev/null; then
