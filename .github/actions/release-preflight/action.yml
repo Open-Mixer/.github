@@ -163,9 +163,8 @@ runs:
           exit 1
         fi
 
-        status=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/target.json -w '%{http_code}' \
-          -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github+json" \
-          "https://api.github.com/repos/$TARGET")
+        status=$("$GITHUB_ACTION_PATH/api-get.sh" "$PAGES_TOKEN" "application/vnd.github+json" \
+          "https://api.github.com/repos/$TARGET" /tmp/target.json)
         if [ "$status" != 200 ]; then
           echo "::error::the target repository $TARGET answered HTTP $status. It must exist, and PAGES_TOKEN must reach it with contents:write. Create it (public, GitHub Pages enabled) or pass another target-repo; this workflow never creates it."
           exit 1
@@ -180,9 +179,8 @@ runs:
         # merge to devel and a staged run must prove the version unpublished), a warning otherwise (a tag's check)
         tree() {
           local code
-          code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/tree.json -w '%{http_code}' \
-            -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github+json" \
-            "https://api.github.com/repos/$TARGET/git/trees/HEAD?recursive=1")
+          code=$("$GITHUB_ACTION_PATH/api-get.sh" "$PAGES_TOKEN" "application/vnd.github+json" \
+            "https://api.github.com/repos/$TARGET/git/trees/HEAD?recursive=1" /tmp/tree.json)
           [ "$code" = 200 ] || { echo "::error::the tree of $TARGET answered HTTP $code; cannot tell whether $1 is published"; exit 1; }
           if [ "$(jq -r '.truncated' /tmp/tree.json)" = true ]; then
             [ "$2" != strict ] || { echo "::error::the tree of $TARGET is truncated: cannot prove $1 unpublished"; exit 1; }
@@ -222,9 +220,8 @@ runs:
             # the record of the build devel/rolling serves: the tree the merge publishes into, judged alone
             rec=$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit built=''
             if grep -qxF "$rec" /tmp/tree.paths; then
-              code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/built.commit -w '%{http_code}' \
-                -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github.raw" \
-                "https://api.github.com/repos/$TARGET/contents/$rec")
+              code=$("$GITHUB_ACTION_PATH/api-get.sh" "$PAGES_TOKEN" "application/vnd.github.raw" \
+                "https://api.github.com/repos/$TARGET/contents/$rec" /tmp/built.commit)
               [ "$code" = 200 ] || { echo "::error::$rec of $TARGET answered HTTP $code: cannot tell what changed since the build of v$DEVEL_VERSION"; exit 1; }
               built=$(tr -d '[:space:]' < /tmp/built.commit)
               [[ $built =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$rec holds '$built', not a full commit"; exit 1; }
@@ -274,9 +271,8 @@ runs:
                # 200 nor 404 leaves no tree, and used.sh says NOT MEASURED (exit 2)
                ut=/tmp/used-root/$KIND rp=$KIND/used/$NAME/$ver.tsv
                rm -rf /tmp/used-root
-               code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/used.tsv -w '%{http_code}' \
-                 -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github.raw" \
-                 "https://api.github.com/repos/$TARGET/contents/$rp") || code=000
+               code=$("$GITHUB_ACTION_PATH/api-get.sh" "$PAGES_TOKEN" "application/vnd.github.raw" \
+                 "https://api.github.com/repos/$TARGET/contents/$rp" /tmp/used.tsv) || code=000
                case $code in
                  200) mkdir -p "$ut/used/$NAME"; cp /tmp/used.tsv "$ut/used/$NAME/$ver.tsv" ;;
                  404) mkdir -p "$ut" ;;
