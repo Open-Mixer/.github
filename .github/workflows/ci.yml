@@ -49,6 +49,7 @@ jobs:
       - run: tests/installed-source.sh
       - run: tests/candidate-install-check.sh
       - run: tests/fedora-workflow-check.sh
+      - run: tests/sabotage-on-pr-check.sh
       - run: tests/devel-base-check.sh
       - run: tests/one-devel-channel.sh
       - run: tests/jobs.sh
@@ -120,6 +121,8 @@ jobs:
         uses: ./.github/actions/commit-identity-check
       - name: The action reads this repository's own workflows
         uses: ./.github/actions/fedora-workflow-check
+      - name: The sabotage-on-pr action reads this repository's own workflows
+        uses: ./.github/actions/sabotage-on-pr-check
       - name: The devel-base action reads this repository's own workflows and actions
         uses: ./.github/actions/devel-base-check
 

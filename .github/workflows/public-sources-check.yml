@@ -6,6 +6,7 @@ name: public-sources-check
 #   - (commit-identity: true) every commit of its pull request is authored by the house author, committed by the signing key's uid and verified
 #     by GitHub (commit-identity-check);
 #   - (fedora-workflows: true) no workflow names a Fedora release outside allowed-fedora (fedora-workflow-check);
+#   - (sabotage-on-pr, on by default) no workflow skips a sabotage job or step on a pull request (sabotage-on-pr-check);
 #   - devel-base-check names, as notices, the add-openmixer steps that pass devel-channel without devel-base or neither;
 #     RETIRED AS A GATE by the one rolling devel channel (owner ruling 2026-12-07: add-openmixer reads devel/rolling and
 #     no base wave whatever a step passes), so it never refuses in CI; the job keeps its name for the required-check rows;
@@ -53,6 +54,10 @@ on:
         description: the Fedora releases fedora-workflow-check lets a workflow name, space or comma separated; the development matrix is 45 only, the full set returns by widening this list
         type: string
         default: '45'
+      sabotage-on-pr:
+        description: run sabotage-on-pr-check (no workflow of the repository skips a sabotage job or step on a pull request; owner ruling 2026-12-09). On by default, since a sabotage a pull request does not run is found one merge train late
+        type: boolean
+        default: true
       old-name-paths:
         description: more paths old-name-check reads as documents, space-separated git pathspecs (a site's pages and catalogs); empty reads only the documents every repository has
         type: string
@@ -109,6 +114,15 @@ jobs:
       - uses: Open-Mixer/.github/.github/actions/fedora-workflow-check@openmixer-v1
         with:
           allowed-fedora: ${{ inputs.allowed-fedora }}
+
+  sabotage-on-pr:
+    name: no sabotage is skipped on a pull request
+    if: inputs.sabotage-on-pr
+    runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || inputs.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Open-Mixer/.github/.github/actions/sabotage-on-pr-check@openmixer-v1
 
   private-refs:
     name: no tracked file points into a private repository
