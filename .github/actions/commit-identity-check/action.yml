@@ -7,7 +7,8 @@ description: Fail when a commit of the pull request has the wrong author or comm
 # says verified. A committer of linuxnow@gmail.com is GitHub's bad_email: the signature stands and reads unverified.
 # EVERY commit of the range base..head is read (never only the head): the author and committer emails from git, and
 # .commit.verification.verified from the GitHub API with the workflow token. There is no bypass list and no bot
-# exception. The expected emails are these two inputs, the one place they are written; they reach the script through
+# exception, except upstream-authors.txt beside this action: the upstream maintainers listed there (scoped by repository glob,
+# the zynthian-* forks only) may have UNSIGNED commits; our own commits are strictly judged on every repository. The expected emails are these two inputs, the one place they are written; they reach the script through
 # the environment, and an empty value (a caller workflow that sets none) means the defaults below, which the script reads
 # from this file.
 # The range is the commits the pull request adds to the base branch AS IT IS NOW (origin/<base>..HEAD): a base that
