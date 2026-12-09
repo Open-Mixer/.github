@@ -43,7 +43,7 @@ on:
       packages:
         type: string
         default: ''
-        description: 'One proven line of the wave: the package (or source package) names, space separated, that move; empty promotes the whole DONE wave'
+        description: 'The SEEDS of one proven line of the wave: package (or source package) names, space separated; the packages of the wave they Require that the target lacks are added (the closure is printed); empty promotes the whole DONE wave. Red when the target does not resolve after the copy'
       to:
         type: string
         default: 'staging'
@@ -81,7 +81,7 @@ on:
       packages:
         type: string
         default: ''
-        description: 'One proven line of the wave: the package (or source package) names, space separated, that move; empty promotes the whole DONE wave'
+        description: 'The SEEDS of one proven line of the wave: package (or source package) names, space separated; the packages of the wave they Require that the target lacks are added (the closure is printed); empty promotes the whole DONE wave. Red when the target does not resolve after the copy'
       to:
         type: string
         default: 'staging'
