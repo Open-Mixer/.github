@@ -26,13 +26,19 @@ description: Add the OpenMixer repository to a Fedora or Debian container by ins
 # above staging (dnf priority 5, apt pin 650; add-staging.sh LEVEL=devel/rolling, docs/release-operations.md "The three
 # channel levels"), staging beneath it, then the real channel. A devel-channel naming another tree (a wave's, from a
 # repository's OMX_DEVEL_CHANNEL) reads the one channel in its place, and devel-base is read by nobody: each is named in a
-# warning (devel-level.sh). omx-plugins#243's CI, 2026-12-08, read the wave n36 and four base waves from the variables
+# warning (devel-level.sh). The staging and devel levels are read from level-url, the cluster's package repository
+# (https://pkg.0cs.lan, the cluster CA trusted first by cluster-ca.sh), never the public mirror (owner 2026-12-09:
+# development reads the internal packages); base-url, the real channel, stays the public one for publish and production
+# readers. omx-plugins#243's CI, 2026-12-08, read the wave n36 and four base waves from the variables
 # while omx-clap-core#262, into the same devel, read devel/rolling. A tree never published yet is skipped with a notice.
 
 inputs:
   base-url:
-    description: where the channel is served
+    description: "where the channel is served (the real channel, production, what a published package's reader reads)"
     default: https://www.openmixer.org
+  level-url:
+    description: "where the staging and devel levels are read: the cluster's package repository, the same signed bytes as the public mirror (owner 2026-12-09: development reads the internal packages). The runner must deliver OMX_CLUSTER_CA_PEM (cluster-ca.sh refuses by name without it)"
+    default: https://pkg.0cs.lan
   release-package:
     description: "the release package of the channel to install, at its stable name (rpm/<name>.noarch.rpm, deb/<name>.deb): openmixer-release for the OpenMixer channel, freereac-release for FreeREAC's (its repository is freereac, one dnf repository)"
     default: openmixer-release
@@ -126,13 +132,14 @@ runs:
     - if: inputs.staging == 'true' || steps.devel.outputs.channel != '' || steps.target.outputs.devel-pr == 'true'
       shell: bash
       env:
-        BASE_URL: ${{ inputs.base-url }}
+        BASE_URL: ${{ inputs.release-package == 'openmixer-release' && inputs.level-url || inputs.base-url }}
         SUITE: ${{ inputs.suite }}
         # a pull request into devel never skips an absent staging channel: add-staging.sh refuses it before it reads STAGING_BOOTSTRAP
         STAGING_FOR_DEVEL: ${{ steps.target.outputs.devel-pr == 'true' }}
         STAGING_BOOTSTRAP: ${{ inputs.staging-bootstrap }}
       run: |
         set -euo pipefail
+        case $BASE_URL in *.0cs.lan|*.0cs.lan/*|*.0cs.lan:*) "$GITHUB_ACTION_PATH/cluster-ca.sh" ;; esac
         "$GITHUB_ACTION_PATH/add-staging.sh"
         # add-staging.sh adds nothing and exits 0 only with STAGING_BOOTSTRAP=true and a staging channel never published
         if [ ! -f /etc/yum.repos.d/openmixer-staging.repo ] && [ ! -f /etc/apt/sources.list.d/openmixer-staging.sources ]; then
@@ -147,11 +154,12 @@ runs:
     - if: steps.devel.outputs.channel != '' && inputs.release-package == 'openmixer-release'
       shell: bash
       env:
-        BASE_URL: ${{ inputs.base-url }}
+        BASE_URL: ${{ inputs.release-package == 'openmixer-release' && inputs.level-url || inputs.base-url }}
         SUITE: ${{ inputs.suite }}
         WAVE: ${{ steps.devel.outputs.channel }}
       run: |
         set -euo pipefail
+        case $BASE_URL in *.0cs.lan|*.0cs.lan/*|*.0cs.lan:*) "$GITHUB_ACTION_PATH/cluster-ca.sh" ;; esac
         LEVEL=devel/${WAVE#devel/} "$GITHUB_ACTION_PATH/add-staging.sh"
         # add-staging.sh adds nothing and exits 0 when the wave's tree was never published (its first line)
         if [ ! -f /etc/yum.repos.d/openmixer-devel.repo ] && [ ! -f /etc/apt/sources.list.d/openmixer-devel.sources ]; then

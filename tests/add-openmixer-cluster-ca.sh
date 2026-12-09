@@ -55,6 +55,31 @@ import sys, yaml
 d = yaml.safe_load(open(sys.argv[1])); run = d["runs"]["steps"][0]["run"]
 assert "$GITHUB_ACTION_PATH/cluster-ca.sh" in run and run.index("$GITHUB_ACTION_PATH/cluster-ca.sh") < run.index("dnf install"), "cluster-ca.sh must run before the first dnf/curl fetch"
 assert run.index("$GITHUB_ACTION_PATH/cluster-ca.sh") < run.index("curl -fsSL"), "before the deb fetch too"
+# the staging and devel levels of the OpenMixer channel are read from level-url, the cluster's repository by default
+# (owner 2026-12-09: development reads the internal packages), each step trusting the cluster CA before add-staging.sh
+assert d["inputs"]["level-url"]["default"] == "https://pkg.0cs.lan", "the levels default to the cluster's package repository"
+lv = [s for s in d["runs"]["steps"] if "add-staging.sh" in s.get("run", "")]
+assert len(lv) == 2, "two level steps (staging, devel), found %d" % len(lv)
+for s in lv:
+    assert s["env"]["BASE_URL"] == "${{ inputs.release-package == 'openmixer-release' && inputs.level-url || inputs.base-url }}", "a level step reads level-url: %s" % s["env"]["BASE_URL"]
+    r = s["run"]
+    assert "$GITHUB_ACTION_PATH/cluster-ca.sh" in r and r.index("$GITHUB_ACTION_PATH/cluster-ca.sh") < r.index("add-staging.sh"), "a level step trusts the CA first"
+PY
+# sabotage: the staging step back on base-url reads the public mirror, and the check goes red
+sab=$w/sab-action.yml
+python3 -I - "$act/action.yml" "$sab" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+i = s.index("inputs.level-url || inputs.base-url")
+s = s[:i] + "inputs.base-url || inputs.base-url" + s[i + len("inputs.level-url || inputs.base-url"):]
+open(sys.argv[2], "w").write(s)
+PY
+python3 -I - "$sab" 2>/dev/null <<'PY' && fail "a level step on the public mirror passed"
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1]))
+for s in d["runs"]["steps"]:
+    if "add-staging.sh" in s.get("run", ""):
+        assert "inputs.level-url" in s["env"]["BASE_URL"]
 PY
 ! grep -rhvE '^\s*#' "$act" | grep -E 'sslverify=0|gpgcheck=0|trusted=yes|curl -[a-zA-Z]*k' || fail "a TLS or gpg switch is off in the action"
 echo "ok: add-openmixer-cluster-ca"
