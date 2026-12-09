@@ -226,41 +226,31 @@ rc=0; HR=nosuch CHK=$tmp/sab2.sh runp >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] || fail "sabotage 2: with the guard removed a misnamed head should (wrongly) pass, got $rc"
 CHK=; HR=
 echo "published history: folded old and tagged commits pass, named; a new bad commit on top is refused; a misnamed head is exit 2; a train ref holding the head changes nothing; each guard removed turns its arm red"
-# UPSTREAM AUTHORS (owner ruling 2026-12-09): an allow-listed upstream maintainer's UNSIGNED commit passes on a zynthian-*
-# repository and fails on any other; our own unsigned commit fails everywhere. A fresh range of its own.
+# FORKS JUDGE ONLY OUR COMMITS (owner ruling 2026-12-09): with --fork a commit by another author passes unsigned with NO
+# list; our own unsigned commit fails; without --fork (our own repositories) every commit is judged, upstream authors included.
 cd "$tmp/r"; git checkout -q main; git checkout -q -b up1
 mk fernando@zynthian.org fernando@zynthian.org false "upstream jofemodo, unsigned"; up_j=$sha
 mk riban@zynthian.com riban@zynthian.com false "upstream riban, unsigned"; up_r=$sha
+mk stranger@example.invalid stranger@example.invalid false "any other author, unsigned"; stg=$sha
+runf() { "${CHK:-$chk}" --author-email "$A" --committer-email "$C" --fork main..HEAD; }
+runf >"$tmp/out" || fail "fork arm: unsigned commits of other authors were refused: $(cat "$tmp/out")"
+grep -q ', 3 commits by other authors on a fork not judged' "$tmp/out" || fail "fork arm: the not-judged count is not said: $(cat "$tmp/out")"
 mk $A $C false "our own, unsigned"; own=$sha
-mk stranger@example.invalid stranger@example.invalid false "an unlisted author, unsigned"; stg=$sha
-runz() { GH_REPO=$1 "${CHK:-$chk}" --author-email "$A" --committer-email "$C" "$2"; }
-rc=0; runz Open-Mixer/zynthian-sys main..HEAD >"$tmp/out" || rc=$?
-[ "$rc" = 1 ] || fail "upstream arm: zynthian-sys gave $rc, not 1"
-! grep -q "^$up_j:\|^$up_r:" "$tmp/out" || fail "upstream arm: a listed upstream author was named on zynthian-sys: $(cat "$tmp/out")"
-grep -q "^$own: \[verified\] false" "$tmp/out" || fail "upstream arm: our own unsigned commit was not refused on zynthian-sys"
-grep -q "^$stg: \[author-email\]" "$tmp/out" || fail "upstream arm: an unlisted author was not refused on zynthian-sys"
-grep -q ', 2 commits by listed upstream authors accepted' "$tmp/out" || fail "upstream arm: the accepted count is not said"
-git checkout -q main; git checkout -q -b up2
-mk fernando@zynthian.org fernando@zynthian.org false "upstream jofemodo, unsigned"; up_j=$sha
-runz Open-Mixer/zynthian-sys main..HEAD >"$tmp/out" || fail "upstream arm: a lone upstream unsigned commit was refused on zynthian-sys: $(cat "$tmp/out")"
-rc=0; runz Open-Mixer/openmixer main..HEAD >"$tmp/out" || rc=$?
-[ "$rc" = 1 ] && grep -q "^$up_j: \[author-email\]" "$tmp/out" || fail "upstream arm: the same commit on openmixer was not refused (rc $rc)"
-git checkout -q main; git checkout -q -b up3
-mk $A $C false "our own, unsigned"
-rc=0; runz Open-Mixer/zynthian-ui main..HEAD >"$tmp/out" || rc=$?
-[ "$rc" = 1 ] || fail "upstream arm: our own unsigned commit on zynthian-ui gave $rc, not 1"
-# SABOTAGE: the repository scope removed (any repo matches): the same commit passes on openmixer, the arm above goes red
-sed 's/\[\[ \${GH_REPO:-} == \$glob \]\] && //' "$chk" > "$tmp/sabu.sh"; chmod +x "$tmp/sabu.sh"
-! diff -q "$chk" "$tmp/sabu.sh" >/dev/null || fail "sabotage setup: the scope was not removed"
-git checkout -q up2
-rc=0; UPSTREAM_AUTHORS_FILE=$act/upstream-authors.txt CHK=$tmp/sabu.sh runz Open-Mixer/openmixer main..HEAD >/dev/null 2>&1 || rc=$?
-[ "$rc" = 0 ] || fail "sabotage scope: without the repository scope the upstream commit should (wrongly) pass on openmixer, got $rc"
-# SABOTAGE: the author test removed (any author passes where a glob matches): our own unsigned commit passes on zynthian-ui
-sed 's/ \&\& \[ "\$em" = "\$1" \]//' "$chk" > "$tmp/saba.sh"; chmod +x "$tmp/saba.sh"
-! diff -q "$chk" "$tmp/saba.sh" >/dev/null || fail "sabotage setup: the author test was not removed"
-git checkout -q up3
-rc=0; UPSTREAM_AUTHORS_FILE=$act/upstream-authors.txt CHK=$tmp/saba.sh runz Open-Mixer/zynthian-ui main..HEAD >/dev/null 2>&1 || rc=$?
-[ "$rc" = 0 ] || fail "sabotage author: without the author test our own unsigned commit should (wrongly) pass, got $rc"
+rc=0; runf >"$tmp/out" || rc=$?
+[ "$rc" = 1 ] && grep -q "^$own: \[verified\] false" "$tmp/out" || fail "fork arm: our own unsigned commit was not refused on a fork (rc $rc)"
+! grep -q "^$up_j:\|^$up_r:\|^$stg:" "$tmp/out" || fail "fork arm: another author's commit was named"
+rc=0; "$chk" --author-email "$A" --committer-email "$C" main..HEAD >"$tmp/out" || rc=$?
+[ "$rc" = 1 ] && grep -q "^$up_j: \[author-email\]" "$tmp/out" || fail "own-repo arm: an upstream author's commit without --fork was not refused (rc $rc)"
+# SABOTAGE: the author test removed (every fork commit skipped): our own unsigned commit passes on a fork, the arm above goes red
+sed 's/ \&\& \[ "\$ae" != "\$want_a" \] \&\& \[ "\$ae" != "\$want_c" \]//' "$chk" > "$tmp/sabf.sh"; chmod +x "$tmp/sabf.sh"
+! diff -q "$chk" "$tmp/sabf.sh" >/dev/null || fail "sabotage setup: the author test was not removed"
+rc=0; CHK=$tmp/sabf.sh runf >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] || fail "sabotage author: without the author test our own unsigned commit should (wrongly) pass on a fork, got $rc"
+# SABOTAGE: the fork test removed (every repository skips other authors): an upstream author's unsigned commit passes on an own repository
+sed 's/if \[ -n "\$FORK" \] && \[ "\$ae" != "\$want_a"/if [ "$ae" != "$want_a"/' "$chk" > "$tmp/sabo.sh"; chmod +x "$tmp/sabo.sh"
+! diff -q "$chk" "$tmp/sabo.sh" >/dev/null || fail "sabotage setup: the fork test was not removed"
+"$tmp/sabo.sh" --author-email "$A" --committer-email "$C" main..HEAD >"$tmp/out" 2>&1 || true
+! grep -q "^$up_j: \[author-email\]" "$tmp/out" || fail "sabotage fork: without the fork test an upstream author's commit should (wrongly) go unnamed on an own repository"
 CHK=
-echo "upstream authors: a listed maintainer's unsigned commit passes on zynthian-sys, fails on openmixer; our own unsigned commit fails on both; each guard removed turns its arm red"
+echo "forks: another author's unsigned commit passes with no list, ours fails; own repositories judge every commit; each guard removed turns its arm red"
 echo PASS
