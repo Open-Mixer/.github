@@ -94,6 +94,35 @@ runs:
           --releases "$RELEASES" --arches "$ARCHES" --commit "$COMMIT" --out "$OUT" | tee "$OUT.log"
         echo "commit=$(sed -n 's/^commit //p' "$OUT.log")" >> "$GITHUB_OUTPUT"
 
+    - name: Refuse a used version
+      # docs/release-operations.md, "Republishing a version": a version a USE record names at the channel
+      # root (production) is frozen, so a staged build of it is never promoted over the one in use; every use is quoted
+      # (../release-preflight/used.sh), and a record that cannot be read is NOT MEASURED and refuses the same. A version
+      # production does not serve yet has no use there and passes.
+      shell: bash
+      env:
+        KIND: ${{ inputs.kind }}
+        NAME: ${{ inputs.name }}
+        VERSION: ${{ inputs.version }}
+        DIR: ${{ inputs.channel-dir }}
+        OUT: ${{ inputs.out }}
+      run: |
+        set -uo pipefail
+        [ -d "$DIR/$KIND" ] || { echo "the channel root holds no $KIND tree: v$VERSION of $NAME has no use there"; exit 0; }
+        # a promotion run again over the bytes production already holds adds no build number and asks no USE
+        fresh=0
+        while IFS= read -r f; do
+          [ -n "$(find "$DIR/$KIND" -name "${f##*/}" -print -quit)" ] || { fresh=1; break; }
+        done < <(find "$OUT" -type f \( -name '*.rpm' -o -name '*.deb' \))
+        [ "$fresh" = 1 ] || { echo "the channel root holds every collected file already: no new build number of v$VERSION"; exit 0; }
+        rc=0; out=$(LEVEL=production "$GITHUB_ACTION_PATH/../release-preflight/used.sh" "$DIR/$KIND" "$NAME" "$VERSION" 2>&1) || rc=$?
+        case $rc in
+          1) echo "v$VERSION of $NAME: no USE record at production" ;;
+          0) while IFS= read -r u; do echo "::error::$u"; done <<< "$out"
+             echo "::error::a used version is frozen: fix forward with a newer version (a published version is never rebuilt over): nothing is promoted"; exit 1 ;;
+          *) printf '%s\n' "$out" | sed 's/^/::error::/'; echo "::error::whether v$VERSION of $NAME is used is NOT MEASURED: nothing is promoted"; exit 1 ;;
+        esac
+
     - name: Check the release key vouches for every file
       if: inputs.vouch == 'true'
       shell: bash

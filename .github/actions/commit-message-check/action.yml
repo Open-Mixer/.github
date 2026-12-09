@@ -32,6 +32,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: git and python3 are on the runner's PATH (a self-hosted host without them is named, never a traceback)
+      shell: bash
+      run: |
+        for t in git python3; do
+          command -v "$t" >/dev/null || { echo "::error::commit-message-check: $t is not on this runner's PATH (a self-hosted host installs it)" >&2; exit 2; }
+        done
     - name: The checker catches a fixture and goes blind when its patterns are removed
       shell: bash
       run: ${{ github.action_path }}/commit-message-check.sh --selftest
