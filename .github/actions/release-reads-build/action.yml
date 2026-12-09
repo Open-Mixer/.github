@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: release-reads-build
+description: Refuse a pull request whose packaging/*.spec Release does not read the build number (omx_build)
+
+# release-reads-build.sh beside this file is the one judge; build-rpm.sh asks it at release time too.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        specs=(packaging/*.spec)
+        [ "${#specs[@]}" = 1 ] && [ -f "${specs[0]}" ] || { echo "::error::packaging holds no single spec"; exit 1; }
+        bash "${{ github.action_path }}/release-reads-build.sh" "${specs[0]}" || { echo "::error::${specs[0]}: Release must be %{?omx_build}%{!?omx_build:1}%{?dist}"; exit 1; }

@@ -389,6 +389,12 @@ jobs:
           fetch-tags: true
           persist-credentials: ${{ inputs.source-repository == '' }}
 
+      # a pull request whose spec's Release does not read the build number is red here, not at the first rebuild that
+      # would publish -1 again (plugin-hostd-protocol, 2026-12-09)
+      - name: The spec's Release reads the build number
+        if: ${{ startsWith(github.event_name, 'pull_request') && !inputs.bootstrap-only }}
+        uses: Open-Mixer/.github/.github/actions/release-reads-build@openmixer-v1
+
       - name: Check the checkout is the verified commit
         if: inputs.source-sha != '' && !inputs.bootstrap-only
         env:
