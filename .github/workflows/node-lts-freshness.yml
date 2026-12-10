@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       repo:
-        description: repository that packages Node
-        default: Open-Mixer/openmixer
+        description: repository that packages Node (default, the repository variable NODE_PACKAGING_REPO)
+        required: false
 permissions:
   contents: read
   issues: write
@@ -21,13 +21,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      REPO: ${{ inputs.repo || 'Open-Mixer/openmixer' }}
-      GH_TOKEN: ${{ secrets.NODE_FRESHNESS_TOKEN || github.token }}
+      REPO: ${{ inputs.repo || vars.NODE_PACKAGING_REPO }}
+      GH_TOKEN: ${{ secrets.NODE_FRESHNESS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - name: Compare the packaged Node with the newest of its LTS line
         run: |
           set -o pipefail
+          [ -n "$REPO" ] && [ -n "$GH_TOKEN" ] || { echo 'NODE_PACKAGING_REPO (variable) and NODE_FRESHNESS_TOKEN (secret) must both be set' >&2; exit 2; }
           gh api "repos/$REPO/contents/packaging/node/SHA256SUMS" -H 'Accept: application/vnd.github.raw' > SHA256SUMS
           curl -fsS https://nodejs.org/dist/index.json -o index.json
           rc=0; out=$(tools/node-lts-freshness.sh SHA256SUMS index.json) || rc=$?
