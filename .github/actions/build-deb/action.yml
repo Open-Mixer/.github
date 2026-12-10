@@ -16,6 +16,9 @@ inputs:
   real:
     description: "'true': the tree's own version at HEAD, no tag and no snapshot suffix: a merge to devel builds the real package once, for the staging channel and the promotion that copies it (.github#289). Excludes tag"
     default: 'false'
+  build-number:
+    description: "the build number the publish assigned (release-preflight build-number, publish-rpms/build-number.sh), for a real build (tag or real); empty builds number 1, the spec's own"
+    default: ''
   out:
     description: directory the DEBs are copied to
     default: debs
@@ -43,6 +46,7 @@ runs:
         TREE: ${{ inputs.tree }}
         TAG: ${{ inputs.tag }}
         REAL: ${{ inputs.real }}
+        BUILD_NUMBER: ${{ inputs.build-number }}
         OUT: ${{ inputs.out }}
         SEPARATOR: ${{ inputs.separator }}
         STAGED: ${{ inputs.staged }}
@@ -56,4 +60,5 @@ runs:
         args=(-C "$TREE" -s "$("$GITHUB_ACTION_PATH/separator.sh" "$SEPARATOR" "$STAGED" "$DRY_RUN")")
         [ -z "$TAG" ] || args+=(-t "$TAG")
         [ "$REAL" != true ] || args+=(-r)
+        [ -z "$BUILD_NUMBER" ] || args+=(-b "$BUILD_NUMBER")
         "$GITHUB_ACTION_PATH/build-deb.sh" "${args[@]}" "$OUT"

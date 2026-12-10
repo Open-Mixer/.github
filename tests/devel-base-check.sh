@@ -9,9 +9,10 @@
 # workflows and actions are green; public-sources-check.yml runs the action in every caller with no input to switch it
 # off, and this repository's ci.yml reads itself with it. A guard blind to one rule is caught: each sabotaged copy of the
 # checker (no missing-base rule, no same-expression rule, no add-openmixer step recognised, composite actions unread,
-# no bare-call rule, refusing on every target branch, refusing on none). It never turns a main red: a run whose target
-# branch is not devel (OMX_TARGET_BRANCH, set by the action from the pull request's base or the ref) passes with a
-# notice per finding; a devel run over the same tree fails.
+# no bare-call rule, refusing on every target branch, refusing on none). RETIRED AS A GATE by the one rolling devel
+# channel (owner ruling 2026-12-07; add-openmixer reads devel/rolling and no base whatever a step passes): a CI run, any
+# target branch devel included (OMX_TARGET_BRANCH, set by the action), passes with a notice per finding; a desk run
+# (unset) over the same tree still fails, so the reader stays proven.
 # goes red in its own self-test and green on the tree it should refuse.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -89,22 +90,24 @@ git -C "$tmp/ask-main" remote set-url origin "$tmp/nowhere"
 rc=0; env -u OMX_HAS_DEVEL python3 "$chk" "$tmp/ask-main" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 2 ] || fail "unset OMX_HAS_DEVEL: an origin that cannot be read is not exit 2 (rc $rc)"
 
-# the scope: a main run (and a testing one) over a bare tree passes with the notice, a devel run over it fails
-for b in main testing; do
+# the scope: every CI run (main, testing, devel) over a bare tree passes with the notice, a desk run over it fails
+for b in main testing devel; do
   rc=0; OMX_HAS_DEVEL=true OMX_TARGET_BRANCH=$b python3 "$chk" "$tmp/bare" > "$tmp/scope-$b.out" 2>&1 || rc=$?
   [ "$rc" = 0 ] || fail "a $b run over a bare tree is red (rc $rc): the gate must never turn a $b red"
   grep -q "^::notice title=devel-base-check::.github/workflows/ci.yml: job test step 'Add the OpenMixer channel': add-openmixer reads no devel-channel" \
     "$tmp/scope-$b.out" || fail "a $b run over a bare tree does not name the step in a notice: $(cat "$tmp/scope-$b.out")"
 done
-rc=0; OMX_HAS_DEVEL=true OMX_TARGET_BRANCH=devel python3 "$chk" "$tmp/bare" >/dev/null 2>&1 || rc=$?
-[ "$rc" = 1 ] || fail "a devel run over a bare tree is not red (rc $rc)"
+rc=0; OMX_HAS_DEVEL=true python3 "$chk" "$tmp/bare" >/dev/null 2>&1 || rc=$?
+[ "$rc" = 1 ] || fail "a desk run over a bare tree is not red (rc $rc)"
 rc=0; OMX_HAS_DEVEL=true OMX_TARGET_BRANCH=main python3 "$chk" "$tmp/missing" >/dev/null 2>&1 || rc=$?
 [ "$rc" = 0 ] || fail "a main run over a step without devel-base is red (rc $rc)"
 grep -q "OMX_TARGET_BRANCH: \${{ github.base_ref || github.ref_name }}" "$act/action.yml" \
   || fail "the action does not set OMX_TARGET_BRANCH from the pull request's base, else the ref"
 
-# this repository (it has a devel branch): every add-openmixer step reads the wave and its base waves
-OMX_HAS_DEVEL=true python3 "$chk" "$here" >/dev/null || fail "this repository's own workflows or actions: $(OMX_HAS_DEVEL=true python3 "$chk" "$here" 2>&1)"
+# this repository (it has a devel branch), as its ci.yml reads it: the build workflows hand add-openmixer no base wave
+# (there is none), and the run passes, naming them
+OMX_HAS_DEVEL=true OMX_TARGET_BRANCH=devel python3 "$chk" "$here" > "$tmp/own.out" 2>&1 || fail "this repository's own workflows or actions: $(cat "$tmp/own.out")"
+grep -q 'retired as a gate' "$tmp/own.out" || fail "this repository's own run does not say the check is retired: $(cat "$tmp/own.out")"
 
 # the wiring: every caller of public-sources-check.yml runs the action, with no input that switches it off
 w=$here/.github/workflows/public-sources-check.yml
@@ -128,8 +131,8 @@ sabotage no-missing-rule 's/^        if db == "":$/        if False:/' composite
 sabotage no-same-expression 's/if db != want:/if False:/' othercond
 sabotage no-step-recognised 's/return u.endswith\(".github\/actions\/add-openmixer"\)/return False/' missing
 sabotage no-bare-rule 's/^            if has_devel:  # a bare call/            if False:  # a bare call/' bare true
-sabotage refuse-everywhere 's/^    if target is None or target == "devel":$/    if True:/' bare true main 1
-sabotage refuse-nowhere 's/^    if target is None or target == "devel":$/    if False:/' bare true devel 0
+sabotage refuse-everywhere 's/^    if target is None:$/    if True:/' bare true devel 1
+sabotage refuse-nowhere 's/^    if target is None:$/    if False:/' bare true '' 0
 sabotage no-composite 's/judge_steps\(rel, "composite action"/(lambda *a: None)(rel, "composite action"/' composite
 
 echo "devel-base-check: GREEN (self-test, 8 planted trees, the devel-branch rule and its origin lookup, this repository, wiring, 7 sabotages, the target-branch scope)"

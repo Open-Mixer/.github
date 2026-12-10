@@ -6,7 +6,8 @@
 #   check.sh [deaths]        default 200, more than the 157 that exhaust the store on amd64 without the fix
 #
 # Runs as root in a Debian container with the jackd2 packages under test installed, plus gcc, libjack-jackd2-dev,
-# db-util and procps. Starts jackd on the dummy backend without realtime, then opens a probe client (probe.c beside
+# db-util and procps; or in a Fedora one with jack-audio-connection-kit and its -devel, gcc, libdb-utils and procps-ng.
+# Starts jackd on the dummy backend without realtime, then opens a probe client (probe.c beside
 # this script: a port and a property) and kills it with SIGKILL, <deaths> times, reading the "Mutex in-use count" of
 # /dev/shm/jack_db-<uid> after each death. Then kills jackd with SIGKILL and starts it again over what it left.
 #
@@ -19,7 +20,7 @@ deaths=${1:-200}
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
 env_dir=/dev/shm/jack_db-$(id -u)
-stat=$(command -v db_stat || command -v db5.3_stat) || { echo "check: no db_stat (apt-get install db-util)" >&2; exit 2; }
+stat=$(command -v db_stat || command -v db5.3_stat) || { echo "check: no db_stat (apt-get install db-util, dnf install libdb-utils)" >&2; exit 2; }
 command -v jackd >/dev/null || { echo "check: no jackd installed" >&2; exit 2; }
 gcc -O1 -o "$work/probe" "$here/probe.c" -ljack || { echo "check: the probe does not build" >&2; exit 2; }
 
@@ -43,11 +44,12 @@ stop() { kill -9 "$jackd_pid" 2>/dev/null; wait "$jackd_pid" 2>/dev/null; }
 
 pkill -9 -x jackd 2>/dev/null
 rm -rf /dev/shm/jack*
-dpkg-query -W -f='check: ${Package} ${Version}\n' jackd2 libjack-jackd2-0
+if command -v dpkg-query >/dev/null; then dpkg-query -W -f='check: ${Package} ${Version}\n' jackd2 libjack-jackd2-0
+else rpm -q --qf 'check: %{NAME} %{VERSION}-%{RELEASE}\n' jack-audio-connection-kit jack-audio-connection-kit-devel; fi
 start_jackd
 echo "check: base in-use $(inuse)"
 
-first= last= failed=
+first='' last='' failed=''
 for i in $(seq 1 "$deaths"); do
     "$work/probe" "p$i" >"$work/probe.out" 2>&1 &
     pid=$!

@@ -26,8 +26,8 @@
 #   - a line names the packages of both kinds (run 46179480913, devel-wave-2026-11-27-bc2 line 13 omx-contract: rpm
 #     libomx-domain-devel, deb libomx-domain-dev, libomx-contract-dev deb only): a name only the other kind holds is
 #     named "no <kind> of <name> in the wave" and the line's packages of this kind move; a name on no kind is refused.
-#   - PROMOTE_TO=devel/rolling (the one devel channel) folds two waves into it with the same bytes, signed, and leaves
-#     staging and the waves' trees untouched.
+#   - PROMOTE_TO=devel/rolling (the one devel channel) REPORTS the drift of two waves (each path devel/rolling lacks),
+#     writes nothing anywhere, and exits 0: a merge's build publishes there itself (owner 2026-12-08).
 # Sabotage: promote-wave.sh with its other-bytes refusal taken out lets wave-b through, and this test goes red.
 # Runs as root in a throwaway Fedora (rpm) or Debian (deb) container: the client arm writes /etc.
 #
@@ -226,12 +226,13 @@ cmp -s "$ch/staging/$kind/$two" "$ch/devel/wave-d/$kind/$two" || fail "staging/$
 [ "$(row omx-two 1.0)" = full ] || fail "staging's cells.tsv lacks the line's row: $(cat "$ch/staging/$kind/cells.tsv")"
 [ -z "$(row omx-lib 3.16.0)" ] || fail "staging's cells.tsv took another line's row: $(cat "$ch/staging/$kind/cells.tsv")"
 indexed "$(basename "$two")" || fail "staging's index does not list the line's $(basename "$two")"
-grep -q "^promoted devel/wave-d/$kind (omx-two) -> staging/$kind: 2 file(s) copied" "$work/d.log" || fail "the line's promotion does not say what it copied: $(cat "$work/d.log")"
+# the package, its build record built/omx-two/1.0.commit and the build number's 1.0-1.commit (record-built.sh)
+grep -q "^promoted devel/wave-d/$kind (omx-two) -> staging/$kind: 3 file(s) copied" "$work/d.log" || fail "the line's promotion does not say what it copied: $(cat "$work/d.log")"
 sums "staging/$kind/$two" > "$work/two.sum"
 "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-d "$key" > "$work/d2.log" 2>&1 || { cat "$work/d2.log"; fail "the whole of wave-d after its line failed"; }
 cmp -s "$ch/staging/$kind/$lib16" "$ch/devel/wave-d/$kind/$lib16" || fail "the whole wave did not bring $lib16"
 sums "staging/$kind/$two" | cmp -s - "$work/two.sum" || fail "the whole wave changed the line's promoted $two"
-grep -q ": 1 file(s) copied, 2 already there" "$work/d2.log" || fail "the whole wave after its line does not keep the line's files: $(cat "$work/d2.log")"
+grep -q ": 1 file(s) copied, 3 already there" "$work/d2.log" || fail "the whole wave after its line does not keep the line's files: $(cat "$work/d2.log")"
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-d-promoted)
 sums staging > "$work/staging.before"
 if PROMOTE_PACKAGES=omx-none "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-d "$key" > "$work/none.log" 2>&1; then fail "a line naming no package of the wave was promoted green"; fi
@@ -276,6 +277,10 @@ if [ "$kind" = rpm ]; then publish staging/rpm "$work/staged-f" staging MATRIX_S
 sleep 1
 mksrc omx-src omx-src-tools 1.0 "$work/wave-f" rebuilt; pubw wave-f "$work/wave-f" MATRIX_SET=full BUILT_COMMIT=$commit BUILT_NAME=omx-src
 mk omx-f 1.0 "$work/wave-f2"; pubw wave-f "$work/wave-f2" MATRIX_SET=full
+# and omx-src-extra 1.0, a binary of the same source and version staging's build never had (run 48044650418: rolling's
+# plugin-qualify 0.23.7 had no aarch64, the wave's rebuild did): left out with the rest, never beside the other build
+mksrc omx-src omx-src-extra 1.0 "$work/wave-f3" extra; pubw wave-f "$work/wave-f3" MATRIX_SET=full
+extra=$(at omx-src-extra 1.0)
 tools=$(at omx-src-tools 1.0)
 [ -f "$ch/staging/$kind/$tools" ] && ! cmp -s "$ch/staging/$kind/$tools" "$ch/devel/wave-f/$kind/$tools" || fail "the fixture's wave-f omx-src-tools 1.0 is not a rebuild of staging's"
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-f)
@@ -284,7 +289,9 @@ PROMOTE_KEEP_STAGING=omx-src=1.0 "$actions/promote-wave/promote-wave.sh" "$kind"
 [ "$(sha256sum < "$ch/staging/$kind/$tools")" = "$sha_before" ] || fail "staging's own $tools changed"
 grep -q "^superseded devel/wave-f/$kind/$tools (omx-src=1.0)" "$work/f.log" || fail "the binary of source omx-src is not superseded by path: $(cat "$work/f.log")"
 cmp -s "$ch/staging/$kind/$(at omx-f 1.0)" "$ch/devel/wave-f/$kind/$(at omx-f 1.0)" || fail "wave-f's omx-f 1.0 did not move"
-ok "$kind: keep-staging omx-src=1.0 keeps staging's omx-src-tools 1.0, built from that source under another binary name"
+[ ! -e "$ch/staging/$kind/$extra" ] || fail "the kept version's $extra, which staging lacked, was promoted beside staging's other build"
+grep -q "^superseded devel/wave-f/$kind/$extra (omx-src=1.0, not in staging/$kind)" "$work/f.log" || fail "the kept version's file staging lacks is not reported: $(cat "$work/f.log")"
+ok "$kind: keep-staging omx-src=1.0 keeps staging's omx-src-tools 1.0, built from that source under another binary name; its omx-src-extra 1.0, which staging lacks, is left out and named"
 
 # ---- n4's shape: wave-g built omx-n4 0.1.11 on the other kind alone (its build record), omx-n4b 2.0 and omx-n4c 3.0
 # there too (a package file; a deb index's Source); this kind holds omx-g 1.0 only
@@ -339,25 +346,38 @@ if PROMOTE_KEEP_STAGING=omx-zz=1.0 "$actions/promote-wave/promote-wave.sh" "$kin
 sums staging | cmp -s - "$work/staging.before" || fail "the refused keep-staging omx-zz=1.0 changed staging"
 ok "$kind: a line naming both kinds' packages moves this kind's and names the other kind's; a name on no kind is refused"
 
-# ---- the ONE devel channel (owner ruling 2026-12-07): PROMOTE_TO folds wave-a and wave-b, whose omx-lib 3.14.0 staging
-# refuses, into devel/rolling; staging and the waves' trees are untouched, the tree is indexed and signed as a devel tree
+# ---- the ONE devel channel (owner ruling 2026-12-07): a merge's build publishes into devel/rolling itself (owner
+# 2026-12-08), so PROMOTE_TO=devel/rolling REPORTS what each wave holds that devel/rolling lacks, writes nothing, exits 0
 one=$("$actions/publish-rpms/channel-level.sh" devel)
 (cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -q --allow-empty -m before-rolling)
-sums staging devel/wave-a devel/wave-b > "$work/rolling.before"
 for w in wave-a wave-b; do
-    PROMOTE_TO=$one "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" "$w" "$key" > "$work/r.log" 2>&1 || { cat "$work/r.log"; fail "folding $w into $one failed"; }
-    grep -q "^promoted devel/$w/$kind -> $one/$kind: " "$work/r.log" || fail "folding $w does not say where it copied: $(cat "$work/r.log")"
+    PROMOTE_TO=$one "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" "$w" "$key" > "$work/r.log" 2>&1 || { cat "$work/r.log"; fail "the drift report of $w into $one is a gate"; }
+    grep -q "^drift devel/$w/$kind -> $one/$kind: [1-9][0-9]* missing" "$work/r.log" || fail "the drift report of $w does not count what $one lacks: $(cat "$work/r.log")"
 done
-for f in "${promoted[@]}" "$rec"; do cmp -s "$ch/$one/$kind/$f" "$ch/devel/wave-a/$kind/$f" || fail "$one/$kind/$f is not wave-a's bytes"; done
-cmp -s "$ch/$one/$kind/$clash" "$ch/devel/wave-b/$kind/$clash" || fail "$one/$kind/$clash is not wave-b's bytes"
-sums staging devel/wave-a devel/wave-b | cmp -s - "$work/rolling.before" || fail "folding into $one changed staging or a wave's tree"
-if [ "$kind" = rpm ]; then
-    [ -s "$ch/$one/rpm/fedora/45/noarch/repodata/repomd.xml.asc" ] || fail "$one/rpm's index is not signed"
-    grep -q "devel/${one#devel/}/rpm" "$ch/$one/rpm/openmixer-devel.repo" 2>/dev/null || [ ! -e "$ch/$one/rpm/openmixer-devel.repo" ] || fail "$one/rpm serves a repository file of another tree"
-else
-    grep -qx 'Label: OpenMixer-Devel' "$ch/$one/deb/debian/trixie/InRelease" || fail "$one/deb's index is not signed and labelled OpenMixer-Devel"
-    grep -qx "Filename: ./all/$(basename "${promoted[0]}")" "$ch/$one/deb/debian/trixie/Packages" || fail "$one/deb's index does not list $(basename "${promoted[0]}")"
-fi
-ok "$kind: wave-a and wave-b folded into $one, the same bytes, signed; staging and the waves' trees untouched"
+grep -qF "$one/$kind lacks $clash" "$work/r.log" || fail "the drift report of wave-b does not name $clash: $(cat "$work/r.log")"
+[ ! -e "$ch/$one" ] || fail "the drift report wrote $one"
+[ -z "$(cd "$ch" && git status --porcelain --untracked-files=all)" ] || fail "the drift report changed the channel: $(cd "$ch" && git status --porcelain)"
+ok "$kind: into $one promote-wave reports each wave's drift, names what $one lacks, writes nothing"
+# ---- USE (republish-unused-version §5): wave-u holds omx-lib 3.13.0, a version the channel root serves and staging does
+# not. With a USE record at production naming it, the promotion into staging is REFUSED, quoting the use, nothing copied;
+# with an unreadable record line, NOT MEASURED, refused; with no record, it is promoted and the wave's own used/ lines go
+# up with the bytes. Red-first: before, promote-wave asked no USE and copied it.
+mk omx-lib 3.13.0 "$work/wave-u" wave-u; pubw wave-u "$work/wave-u"
+mkdir -p "$ch/devel/wave-u/$kind/used/omx-lib"
+printf 'build\t2026-12-07T09:00Z\tOpen-Mixer/omx-x@abc1234\tomx-lib-3.13.0 (devel)\thttps://example.org/run/9\n' > "$ch/devel/wave-u/$kind/used/omx-lib/3.13.0.tsv"
+"$actions/record-use/record-use.sh" "$ch/$kind" omx-lib 3.13.0 install host:box1 "omx-lib-3.13.0" fleet-upgrade > /dev/null
+before=$(sums staging)
+if "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1; then cat "$work/u.log"; fail "a new build of omx-lib 3.13.0, used at production, was promoted into staging"; fi
+grep -qF "is used at production: install host:box1" "$work/u.log" || { cat "$work/u.log"; fail "the USE refusal does not quote the install line"; }
+grep -qF "a used version is frozen" "$work/u.log" || { cat "$work/u.log"; fail "the USE refusal does not say a used version is fixed forward"; }
+[ "$(sums staging)" = "$before" ] || fail "the refused USE promotion changed staging"
+printf 'install\tbroken\n' >> "$ch/$kind/used/omx-lib/3.13.0.tsv"
+if "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1; then fail "a promotion over an unreadable USE record passed"; fi
+grep -qF "NOT MEASURED" "$work/u.log" || { cat "$work/u.log"; fail "an unreadable USE record is not NOT MEASURED"; }
+rm -rf "$ch/$kind/used"
+"$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-u "$key" > "$work/u.log" 2>&1 || { cat "$work/u.log"; fail "an unused omx-lib 3.13.0 was refused"; }
+grep -qF "Open-Mixer/omx-x@abc1234" "$ch/staging/$kind/used/omx-lib/3.13.0.tsv" 2>/dev/null || fail "the wave's used/ lines did not go up with its bytes"
+ok "$kind: a used version is refused into staging quoting its use, NOT MEASURED refuses, an unused one is promoted with its used/ lines"
+
 rm -rf "$work"
 echo "promote-wave $kind: all passed"

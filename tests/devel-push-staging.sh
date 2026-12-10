@@ -135,10 +135,13 @@ for wf in sys.argv[1:]:
                 fails.append(f"{wf}: {run}: the bump check runs={not (run == 'a pull request into devel')}")
             if bump[0]["with"].get("token") != "${{ github.token }}" or "PAGES_TOKEN" in str(bump[0]):
                 fails.append(f"{wf}: the bump check does not read the channel with github.token alone")
-        # F2: a merge to devel refuses a file the channel holds, and publishes in a group of its repository and kind
-        refuse = truthy(ev(staging_pub["with"].get("refuse-served", "false"), c))
-        if refuse != (run == "a push to devel"):
-            fails.append(f"{wf}: {run}: the staging publish's refuse-served={refuse}")
+        # F2: a merge to devel republishes into devel/rolling (owner 2026-12-08: never refused there), and publishes in a
+        # group of its repository and kind
+        if "refuse-served" in staging_pub["with"]:
+            fails.append(f"{wf}: the staging publish still passes refuse-served")
+        repub = truthy(ev(staging_pub["with"].get("republish-served", "false"), c))
+        if repub != (run == "a push to devel"):
+            fails.append(f"{wf}: {run}: the staging publish's republish-served={repub}")
         group = re.sub(r"\$\{\{(.*?)\}\}", lambda m: str(ev(m.group(1), c)), str(jobs["publish"]["concurrency"]["group"]))
         want_group = {"a push to devel": f"devel-publish-Open-Mixer/omx-a-{kind}",
                       "a staged dispatch": "publish-Open-Mixer/open-mixer.github.io-live"}.get(run, "publish-Open-Mixer/open-mixer.github.io-4242")
@@ -162,91 +165,61 @@ for wf in sys.argv[1:]:
                          ("the install check runs", jobs["verify"]["if"])):
                 if not truthy(ev(e, c)):
                     fails.append(f"{wf}: a push to devel with OMX_DEVEL_MATRIX=rpm-x86_64: {n} is off")
-    # the wave's devel channel (.github#329): with the repository's OMX_DEVEL_CHANNEL set (devel-chain.sh sets it before
-    # the line's green-merge), a pull request into devel builds against devel/<wave> exactly as the merge's push does;
-    # a pull request into main, a push to main and a tag never read it. The level step's script runs as written.
+    # the ONE rolling devel channel (owner ruling 2026-12-07; .github#329 made a pull request into devel read what the
+    # merge's push reads): a push to devel and a pull request into devel read devel/rolling, whatever the repository's
+    # OMX_DEVEL_CHANNEL / OMX_DEVEL_BASE still say (omx-plugins#243's CI read the wave n36 and four base waves from them,
+    # 2026-12-08); a pull request into main, a push to main and a tag never read a devel channel. The level step's
+    # script runs as written.
     level = step("preflight", lambda s: s.get("id") == "level")
     if level is not None:
         lruns = dict(RUNS, **{"a pull request into main": ("pull_request", "refs/pull/2/merge", "main", False, False),
                               "a pull_request_target into devel": ("pull_request_target", "refs/heads/devel", "devel", False, False)})
-        wants = {"a push to devel": "devel/wave-a", "a pull request into devel": "devel/wave-a",
-                 "a pull_request_target into devel": "devel/wave-a"}
-        for run, (event, ref, base, staged, publish) in lruns.items():
-            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": base,
-                                               "inputs.staged": staged, "inputs.publish": publish,
-                                               "inputs.channel-level": "", "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": ""})
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level["env"].items()}
-            with tempfile.NamedTemporaryFile("r") as out:
-                p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
-                                   capture_output=True, text=True)
-                got = re.findall(r"^devel=(.*)$", open(out.name).read(), re.M)
-            want = wants.get(run, "")
-            if p.returncode != 0 or got != [want]:
-                fails.append(f"{wf}: {run} with OMX_DEVEL_CHANNEL=devel/wave-a: the level step exit {p.returncode}, devel={got}, "
-                             f"want exit 0 devel={want!r} ({p.stdout.strip()} {p.stderr.strip()})")
-        # a wave's BASE waves (OMX_DEVEL_BASE, set by devel-chain.sh DC_BASE_CHANNEL beside OMX_DEVEL_CHANNEL): a wave one
-        # step behind another reads that wave's tree below its own and above staging, only where it reads its own; a base
-        # that is not devel/[a-z0-9-]+, or names the wave itself, is refused by name
-        def render(run, devel, base):
-            event, ref, br, staged, publish = lruns[run]
-            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": br,
-                                               "inputs.staged": staged, "inputs.publish": publish, "inputs.channel-level": "",
-                                               "vars.OMX_DEVEL_CHANNEL": devel, "vars.OMX_DEVEL_BASE": base})
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level["env"].items()}
-            with tempfile.NamedTemporaryFile("r") as out:
-                p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
-                                   capture_output=True, text=True)
-                return p, re.findall(r"^base=(.*)$", open(out.name).read(), re.M)
-        for run in lruns:
-            p, got = render(run, "devel/wave-a", "devel/wave-b devel/wave-c")
-            want = "devel/wave-b devel/wave-c" if run in wants else ""
-            if p.returncode != 0 or got != [want]:
-                fails.append(f"{wf}: {run} with OMX_DEVEL_BASE='devel/wave-b devel/wave-c': the level step exit {p.returncode}, "
-                             f"base={got}, want exit 0 base={want!r} ({p.stderr.strip()})")
-        # a staging dry run that names the repository's wave (channel-level = OMX_DEVEL_CHANNEL: a wave line's ci.yml
-        # dispatched off main, devel wave 2026-11-27-n3, omx-plugins#124) reads that wave's base waves with it, as the
-        # merge's push will; a channel-level naming another wave reads none
-        def dry(named, devel, base):
-            c = dict(ctx("a push to main"), **{"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/lane/x",
-                                               "github.base_ref": "", "inputs.staged": False, "inputs.publish": False,
-                                               "inputs.staging": True, "inputs.channel-level": named,
-                                               "vars.OMX_DEVEL_CHANNEL": devel, "vars.OMX_DEVEL_BASE": base})
-            env = {k: str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c)) for k, v in level_env.items()}
+        wants = {"a push to devel": "devel/rolling", "a pull request into devel": "devel/rolling",
+                 "a pull_request_target into devel": "devel/rolling", "a staged dispatch": ""}
+        def render(c):
+            # a literal env value (ONE: the declaration) is taken as written, an expression is evaluated
+            val = lambda v: (str(ev(v, c)).lower() if isinstance(ev(v, c), bool) else str(ev(v, c))) if "${{" in str(v) else str(v)
+            env = {k: val(v) for k, v in level["env"].items()}
             with tempfile.NamedTemporaryFile("r") as out:
                 p = subprocess.run(["bash", "-c", level["run"]], env=dict(env, GITHUB_OUTPUT=out.name, PATH="/usr/bin:/bin"),
                                    capture_output=True, text=True)
                 o = open(out.name).read()
                 return p, re.findall(r"^devel=(.*)$", o, re.M), re.findall(r"^base=(.*)$", o, re.M)
-        level_env = level["env"]
-        p, gd, gb = dry("devel/wave-a", "devel/wave-a", "devel/wave-b")
-        if p.returncode != 0 or gd != ["devel/wave-a"] or gb != ["devel/wave-b"]:
-            fails.append(f"{wf}: a staging dry run with channel-level devel/wave-a, the repository's wave: exit {p.returncode}, "
-                         f"devel={gd} base={gb}, want devel/wave-a with its base devel/wave-b ({p.stderr.strip()})")
-        p, gd, gb = dry("devel/wave-z", "devel/wave-a", "devel/wave-b")
-        if p.returncode != 0 or gb != [""]:
-            fails.append(f"{wf}: a staging dry run naming another wave (devel/wave-z) read the repository's base: base={gb}")
-        p, got = render("a push to devel", "", "devel/wave-b")
-        if p.returncode != 0 or got != [""]:
-            fails.append(f"{wf}: a base with no wave of its own is read: exit {p.returncode} base={got}")
-        for bad in ("devel/wave-a", "devel/Wave_B", "staging", "devel/../rpm"):
-            p, got = render("a push to devel", "devel/wave-a", bad)
-            if p.returncode == 0 or bad not in p.stdout + p.stderr:
-                fails.append(f"{wf}: OMX_DEVEL_BASE={bad!r} beside devel/wave-a was not refused by name (exit {p.returncode}, base={got})")
-        if "devel-base" not in jobs["preflight"].get("outputs", {}):
-            fails.append(f"{wf}: the preflight has no devel-base output")
-        # every add-openmixer that reads the wave's channel reads its base waves with it, under the same condition
+        for run, (event, ref, base, staged, publish) in lruns.items():
+            # the variables a wave tool left behind are modelled set: an expression that still reads them fails ev()'s
+            # model check by name only if absent, so they are present and must not move the answer
+            c = dict(ctx("a push to main"), **{"github.event_name": event, "github.ref": ref, "github.base_ref": base,
+                                               "inputs.staged": staged, "inputs.publish": publish, "inputs.channel-level": "",
+                                               "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": "devel/wave-b"})
+            p, got, gb = render(c)
+            want = wants.get(run, "")
+            if p.returncode != 0 or got != [want] or gb not in ([], [""]):
+                fails.append(f"{wf}: {run} with OMX_DEVEL_CHANNEL=devel/wave-a OMX_DEVEL_BASE=devel/wave-b: the level step exit "
+                             f"{p.returncode}, devel={got} base={gb}, want exit 0 devel={want!r} and no base "
+                             f"({p.stdout.strip()} {p.stderr.strip()})")
+        # a staging dry run that names a wave's tree (a wave line's ci.yml dispatched off main, devel wave 2026-11-27-n3,
+        # omx-plugins#124) reads the one channel instead, by name, and no base
+        c = dict(ctx("a push to main"), **{"github.event_name": "workflow_dispatch", "github.ref": "refs/heads/lane/x",
+                                           "github.base_ref": "", "inputs.staged": False, "inputs.publish": False,
+                                           "inputs.staging": True, "inputs.channel-level": "devel/wave-a",
+                                           "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": "devel/wave-b"})
+        p, gd, gb = render(c)
+        if p.returncode != 0 or gd != ["devel/rolling"] or gb not in ([], [""]) or "wave-a" not in p.stdout + p.stderr:
+            fails.append(f"{wf}: a staging dry run with channel-level devel/wave-a: exit {p.returncode}, devel={gd} base={gb}, "
+                         f"want devel/rolling, no base, the wave named ({p.stdout.strip()} {p.stderr.strip()})")
+        if "devel-base" in jobs["preflight"].get("outputs", {}):
+            fails.append(f"{wf}: the preflight still has a devel-base output: a base wave is handed on")
+        # no add-openmixer reads a base wave
         for jn, job in jobs.items():
             for s in job.get("steps", []):
                 w = s.get("with") or {}
-                if "add-openmixer" in str(s.get("uses", "")) and "devel-channel" in w:
-                    dc = str(w["devel-channel"]); db = str(w.get("devel-base", ""))
-                    if db != dc.replace("devel-channel", "devel-base"):
-                        fails.append(f"{wf}: job {jn}: add-openmixer reads devel-channel {dc!r} but devel-base {db!r}")
+                if "add-openmixer" in str(s.get("uses", "")) and "devel-base" in w:
+                    fails.append(f"{wf}: job {jn}: add-openmixer still reads devel-base {w['devel-base']!r}")
 if fails:
     print("\n".join(f"FAIL: {f}" for f in fails), file=sys.stderr); sys.exit(1)
 print("a push to devel publishes the real build to staging; a pull request publishes nothing; tags unchanged: ok")
 print("OMX_DEVEL_MATRIX=rpm-x86_64: a push to devel stages and install-checks the quick rpm, runs no deb job; other runs unchanged: ok")
-print("OMX_DEVEL_CHANNEL: a push to devel and a pull request into devel read the wave's channel; a pull request into main, main and a tag never: ok")
+print("the one devel channel: a push to devel and a pull request into devel read devel/rolling whatever the variables say, no base; main and a tag never: ok")
 PY
 
 t=$(mktemp -d "${TMPDIR:-/tmp}/devel-push-staging.XXXXXX"); trap 'rm -rf -- "$t"' EXIT
@@ -273,6 +246,17 @@ STAGING=true DEVEL_TREE=devel/wave-a bash "$served" v1.2.0 omx-a < "$t/tree" > "
 STAGING=true DEVEL_TREE=devel/wave-a bash "$served" v1.5.0 omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "another wave's tree refused wave-a's version"; }
 STAGING=true bash "$served" v1.4.0 omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "a staging merge read a wave's devel tree"; }
 echo "a wave's merge is refused by a version its own devel tree or staging holds, never by another wave's: ok"
+# the merge to devel as the preflight judges it now (ONLY_TREE, owner 2026-12-08): devel/rolling ALONE, the tree it
+# publishes into; a version staging, the root or a wave serves and devel/rolling lacks is published there
+printf '%s\n' devel/rolling/rpm/fedora/45/x86_64/omx-a-1.6.0-1.fc45.x86_64.rpm >> "$t/tree"
+for v in v1.1.0 v1.2.0 v1.4.0; do
+    ONLY_TREE=true DEVEL_TREE=devel/rolling ON_SERVED=notice bash "$served" "$v" omx-a < "$t/tree" > "$t/out" 2>&1 || { cat "$t/out"; fail "ONLY_TREE: $v, which devel/rolling lacks, was judged served"; }
+done
+rc=0; ONLY_TREE=true DEVEL_TREE=devel/rolling ON_SERVED=notice bash "$served" v1.6.0 omx-a < "$t/tree" > "$t/out" 2>&1 || rc=$?
+[ "$rc" = 3 ] || { cat "$t/out"; fail "ONLY_TREE: v1.6.0, which devel/rolling serves, was not judged served (rc $rc)"; }
+rc=0; ONLY_TREE=true bash "$served" v1.6.0 omx-a < "$t/tree" > "$t/out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || { cat "$t/out"; fail "ONLY_TREE without DEVEL_TREE was not refused (rc $rc)"; }
+echo "a merge to devel is judged against devel/rolling alone: what staging, the root or a wave serve is published there: ok"
 
 # ---- 3. the promotion copies the staged real package, checksum for checksum
 ch=$t/channel; s=$ch/staging/rpm/fedora/45; d=$ch/staging/deb/debian/trixie
@@ -386,41 +370,29 @@ vcheck deb false 0123abc - || { cat "$t/v.out"; fail "verify-deb found no snapsh
 grep -qx 'install -y --no-install-recommends omx-a=1.2.0+git1700000000.0123abc' "$t/state/apt.log" || { cat "$t/state/apt.log"; fail "verify-deb did not pin the snapshot of the commit"; }
 echo "promote-staged's install checks take the real package of a real promotion, and the snapshot of its commit otherwise: ok"
 
-# ---- 7. a merge to devel REFUSES a file the channel already holds, never keeps it (F2): with REFUSE_SERVED=true both
-#      tree scripts check every file up front and refuse, naming each one, before anything is placed or signed. The
-#      staging publish step of each workflow passes refuse-served for a push to devel alone (section 1 evaluates it).
+# ---- 7. a merge to devel REPUBLISHES in devel/rolling (owner 2026-12-08), and only there: with REPUBLISH_SERVED=true a
+#      tree that is not devel/rolling/<kind> is refused before anything is placed, naming devel/rolling. The behaviour in
+#      devel/rolling (the same build kept, another build replacing it, the metadata made again) is
+#      tests/publish-on-build.sh's. Both publish actions hand republish-served to their tree script and its rebuild.
 for kind in rpm deb; do
-    tr=$t/refuse-$kind; rm -rf "$tr"; mkdir -p "$tr/src/trixie"
-    if [ "$kind" = rpm ]; then
-        held=fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm; held2=fedora/45/SRPMS/omx-a-1.2.0-1.fc45.src.rpm
-        new=omx-a-devel-1.2.0-1.fc45.x86_64.rpm; srcd=$tr/src
-    else
-        held=debian/trixie/amd64/omx-a_1.2.0_amd64.deb; held2=debian/trixie/all/omx-a-data_1.2.0_all.deb
-        new=omx-a-dev_1.2.0_amd64.deb; srcd=$tr/src/trixie
-    fi
-    mkdir -p "$tr/tree/$(dirname "$held")" "$tr/tree/$(dirname "$held2")"
-    echo served > "$tr/tree/$held"; echo served > "$tr/tree/$held2"
-    echo rebuilt > "$srcd/$(basename "$held")"; echo rebuilt > "$srcd/$(basename "$held2")"; echo new > "$srcd/$new"
-    # the same deb file name in another suite is not this suite's file
-    [ "$kind" = rpm ] || { mkdir -p "$tr/tree/debian/bookworm/amd64"; echo other > "$tr/tree/debian/bookworm/amd64/$new"; }
-    REFUSE_SERVED=true bash "$root/.github/actions/publish-${kind}s/publish-tree.sh" "$tr/tree" "$tr/src" > "$tr/log" 2>&1 &&
-        { cat "$tr/log"; fail "publish-${kind}s: a merge to devel over files the channel holds was published"; }
-    for h in "$held" "$held2"; do
-        grep -qF "refused $h: the channel holds it already" "$tr/log" || { cat "$tr/log"; fail "publish-${kind}s: the refusal does not name $h"; }
-        [ "$(cat "$tr/tree/$h")" = served ] || fail "publish-${kind}s: the served $h was replaced"
+    tr=$t/republish-$kind; rm -rf "$tr"; mkdir -p "$tr/src/trixie" "$tr/tree"
+    if [ "$kind" = rpm ]; then echo x > "$tr/src/omx-a-1.2.0-1.fc45.x86_64.rpm"; else echo x > "$tr/src/trixie/omx-a_1.2.0_amd64.deb"; fi
+    for dest in "$tr/tree/staging/$kind" "$tr/tree/$kind"; do
+        REPUBLISH_SERVED=true bash "$root/.github/actions/publish-${kind}s/publish-tree.sh" "$dest" "$tr/src" > "$tr/log" 2>&1 &&
+            { cat "$tr/log"; fail "publish-${kind}s: a republish into ${dest#"$tr"/tree/} was taken"; }
+        grep -qF "REPUBLISH_SERVED is for devel/rolling/$kind alone" "$tr/log" || { cat "$tr/log"; fail "publish-${kind}s: the refusal does not name devel/rolling"; }
     done
-    grep -qF "refused" <(grep -F "$new" "$tr/log") && fail "publish-${kind}s: $new, which the channel does not hold, was refused"
-    [ ! -e "$tr/tree/$(dirname "$held")/$new" ] || fail "publish-${kind}s: $new was placed although the run refused"
+    [ -z "$(find "$tr/tree" -type f)" ] || fail "publish-${kind}s: a refused republish placed files"
 done
-python3 -I - "$root" <<'PY2' || fail "a publish action does not hand refuse-served to its tree script and its lost-race rebuild"
+python3 -I - "$root" <<'PY2' || fail "a publish action does not hand republish-served to its tree script and its lost-race rebuild"
 import sys, yaml
 for kind in ("rpm", "deb"):
     steps = yaml.safe_load(open(f"{sys.argv[1]}/.github/actions/publish-{kind}s/action.yml"))["runs"]["steps"]
-    hits = [s for s in steps if s.get("env", {}).get("REFUSE_SERVED_IN") == "${{ inputs.refuse-served }}"
-            and 'echo "REFUSE_SERVED=$REFUSE_SERVED_IN" >> "$GITHUB_ENV"' in s.get("run", "")]
+    hits = [s for s in steps if s.get("env", {}).get("REPUBLISH_SERVED_IN") == "${{ inputs.republish-served }}"
+            and 'echo "REPUBLISH_SERVED=$REPUBLISH_SERVED_IN" >> "$GITHUB_ENV"' in s.get("run", "")]
     assert len(hits) == 1, kind
 PY2
-echo "a merge to devel refuses, naming each, the files the channel holds already, and places nothing: ok"
+echo "a merge to devel republishes in devel/rolling alone: aimed at staging or the root it is refused, naming it: ok"
 
 # ---- 8. the pull request into devel REPORTS a change to a package whose version is published (owner 2026-12-05: a
 #      merge never raises the version; the one raise is at publish, by one script): the workflow's own bump step, run on a
@@ -455,8 +427,8 @@ bumprun() { # bumprun <kind> <version> [extra exempt globs] -> status; log in $t
         token=gh-run-token caller-workflow="${CALLER:-}"
     (cd "$g" && RECORD=$base STATE=$t/state PATH=$t/pbin:$PATH bash "$t/bump-$1.sh") > "$t/bump.out" 2>&1
 }
-reported() { # reported <what>: the step passed and its report says the version is raised at publish, not here
-    grep -qF "is raised once, at publish, never in a pull request" "$t/bump.out" || { cat "$t/bump.out"; fail "no publish-raise report: $1"; }
+reported() { # reported <what>: the step passed and its report says its merge publishes the next build number
+    grep -qF "its merge to devel publishes it as the next build number of" "$t/bump.out" || { cat "$t/bump.out"; fail "no next-build report: $1"; }
     grep -q "^::error::" "$t/bump.out" && { cat "$t/bump.out"; fail "a report-only bump check printed an error: $1"; }
     return 0
 }
@@ -479,7 +451,7 @@ bumprun rpm 1.2.0 'docs/** README.md' || { cat "$t/bump.out"; fail "build-rpm.ym
 echo c > "$g/src/a.c"; gitc add -A; gitc commit -q -m code
 bumprun rpm 1.2.0 || { cat "$t/bump.out"; fail "the report-only bump check failed the step where it reports: build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"; }
 reported "build-rpm.yml: a pull request into devel changing src/ at a version staging holds passed"
-if ! { grep -qF "::warning::src/a.c changes the package since $base, the build of the served v1.2.0: the version is raised at publish" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
+if ! { grep -qF "::warning::src/a.c changes the package since $base, the build of the served v1.2.0: the next build number publishes it" "$t/bump.out" && grep -qF "v1.2.0 is published already (staging/rpm/fedora/45/x86_64/omx-a-1.2.0-1.fc45.x86_64.rpm)" "$t/bump.out"; }; then
     cat "$t/bump.out"; fail "build-rpm.yml: the bump report does not name the changed path and the served file"
 fi
 grep '::warning::' "$t/bump.out" | grep -q 'ci.yml' && { cat "$t/bump.out"; fail "the bump report names an exempt path"; }
@@ -527,9 +499,9 @@ echo "a pull request into devel changing a package at a published version is ref
 rb=$root/.github/actions/publish-rpms/record-built.sh
 cat > "$t/pbin/rpm" <<'STUB'
 #!/bin/bash
-# rpm -qp --qf '%{VERSION}\n' <file> (record-built.sh), or the four fields below: read from the file name
+# rpm -qp --qf '%{VERSION} %{RELEASE}\n' <file> (record-built.sh), or the four fields below: read from the file name
 f=${*: -1}; b=${f##*/}
-case "$*" in *SOURCEPACKAGE*) ;; *) n=${b%-*-*}; v=${b#"$n"-}; echo "${v%%-*}"; exit 0 ;; esac
+case "$*" in *SOURCEPACKAGE*) ;; *RELEASE*) n=${b%-*-*}; v=${b#"$n"-}; r=${v#*-}; echo "${v%%-*} ${r%.*.rpm}"; exit 0 ;; *) n=${b%-*-*}; v=${b#"$n"-}; echo "${v%%-*}"; exit 0 ;; esac
 case $b in *.src.rpm) n=${b%-*-*}; v=${b#"$n"-}; printf '1|%s|%s|(none)\n' "$n" "${v%%-*}" ;;
   *) n=${b%-*-*}; v=${b#"$n"-}; printf '0|%s|%s|%s-%s.src.rpm\n' "$n" "${v%%-*}" "$n" "${v%.*.rpm}" ;; esac
 STUB
@@ -547,7 +519,7 @@ PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" "$A" omx-a x/omx-a-1.2.0-1.fc45.src.rpm 
 PATH=$t/pbin:$PATH bash "$rb" "$rt/deb" "$A" omx-a x/trixie/libomx-a0_1.2.0-1_amd64.deb > "$rt/log" 2>&1 || { cat "$rt/log"; fail "record-built.sh refused a first deb record"; }
 [ "$(cat "$rt/deb/built/omx-a/1.2.0.commit" 2>/dev/null)" = "$A" ] || fail "record-built.sh did not record the source omx-a 1.2.0, revision dropped (deb)"
 PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" "${A/0123/9999}" omx-a x/omx-a-1.2.0-1.fc45.src.rpm > "$rt/log" 2>&1 && fail "record-built.sh replaced the record of another commit"
-grep -q 'refused built/omx-a/1.2.0.commit' "$rt/log" || { cat "$rt/log"; fail "record-built.sh's refusal does not name the record"; }
+grep -q 'refused built/omx-a/1.2.0-1.commit: build 1 of 1.2.0' "$rt/log" || { cat "$rt/log"; fail "record-built.sh's refusal does not name the record of the build number"; }
 PATH=$t/pbin:$PATH bash "$rb" "$rt/rpm" 0123abc omx-a x/omx-a-1.2.0-1.fc45.src.rpm > "$rt/log" 2>&1 && fail "record-built.sh took a short commit"
 python3 -I - "$root" <<'PY2' || fail "the staging publish of a merge to devel does not record its commit"
 import sys, yaml

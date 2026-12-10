@@ -98,7 +98,7 @@ on:
       channel-level:
         type: string
         default: ''
-        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/<wave> ([a-z0-9-]+) the devel channel of that wave, above staging, and only it is written. A merge to devel, and a pull request into devel, with none take the ONE devel channel devel/rolling (owner ruling 2026-12-07; the calling repository''s OMX_DEVEL_CHANNEL overrides it while a wave tool still sets one). With staging alone, a dry run, the build reads that wave''s channel too and publishes nothing. Never on a tag or a release.'
+        description: 'The channel level a staged run publishes to and builds against (docs/release-operations.md, "The three channel levels"): empty or staging is the staging channel, as before; devel/rolling, the ONE devel channel (owner ruling 2026-12-07), above staging, and only it is written; any other devel/<name> is read as devel/rolling, with a warning. A merge to devel, and a pull request into devel, with none take devel/rolling; no repository variable chooses it. With staging alone, a dry run, the build reads devel/rolling too and publishes nothing. Never on a tag or a release.'
       candidate:
         type: string
         default: ''
@@ -268,10 +268,11 @@ jobs:
       # 'true' when a merge to devel carries a version published already: nothing is built or published, and the run is
       # green with a notice (release-preflight); the pull request into devel only reports it (devel-bump-check)
       skip: ${{ steps.preflight.outputs.skip }}
-      # devel/<wave> when this run reads and publishes a wave's devel channel, empty otherwise (the level step)
+      # the build number a real build publishes, one more than any level holds of the version (release-preflight
+      # build-number; docs/release-operations.md, "Republishing a version"): a republish is a new NEVRA
+      build-number: ${{ steps.preflight.outputs.build-number }}
+      # the one devel channel (devel/rolling) when this run reads and publishes it, empty otherwise (the level step)
       devel-channel: ${{ steps.level.outputs.devel }}
-      # the base waves read below devel-channel and above staging, space-separated devel/<wave>, empty otherwise (the level step)
-      devel-base: ${{ steps.level.outputs.base }}
       # the binaries the build must produce (the names step): every one once, and per architecture as a JSON object
       binary-names: ${{ steps.names.outputs.all }}
       binary-names-by-arch: ${{ steps.names.outputs.by-arch }}
@@ -340,30 +341,34 @@ jobs:
           [ "$PUBLISH" != true ] || no "staged and staging exclude publish: a staged run publishes to the staging channel only, and a release never builds against it"
           [ "$STAGED" != true ] || [ -z "$SOURCE_REPOSITORY" ] || no "a staged run builds the calling repository only"
 
-      # the level of the three-channel model a staged run publishes to and builds against: staging, or a wave's devel
-      # channel, devel/<wave>, which only that wave's lines and boxes read (docs/release-operations.md)
+      # the level of the three-channel model a staged run publishes to and builds against: staging, or the ONE devel
+      # channel devel/rolling (owner ruling 2026-12-07; docs/release-operations.md)
       - name: The channel level of a staged run
         id: level
         env:
           # a pull request into devel reads the devel channel exactly as the merge's push does (.github#329); a pull request
           # into main never.
           # ONE rolling devel channel (owner ruling 2026-12-07): a merge to devel publishes into devel/rolling and a pull
-          # request into devel reads it (channel-level.sh devel, ONE-DEVEL-MARK); the repository's OMX_DEVEL_CHANNEL, while
-          # a wave tool still sets one, is honoured until the variables are cleared, then nothing chooses a channel
-          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && (vars.OMX_DEVEL_CHANNEL || 'devel/rolling') || '' }}
+          # request into devel reads it (channel-level.sh devel, ONE-DEVEL-MARK); no repository variable chooses a channel
+          # or a base wave (omx-plugins#243, 2026-12-08, read the wave n36 and four bases from the repository's variables)
+          LEVEL: ${{ inputs.channel-level || ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')) && 'devel/rolling' || '' }}
+          ONE: devel/rolling
           STAGED: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           STAGING: ${{ inputs.staging }}
           DEVEL_PR: ${{ startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' }}
           CANDIDATE: ${{ inputs.candidate }}
           SHA: ${{ github.sha }}
-          # the waves a wave one step behind another reads below its own tree and above staging (devel-chain.sh
-          # DC_BASE_CHANNEL sets the repository's OMX_DEVEL_BASE beside OMX_DEVEL_CHANNEL): read only where the wave is
-          # and where a caller names the repository's own wave as its channel-level (a staging dry run of a wave line's
-          # dispatched ci.yml: its base waves are what that wave's merge will read)
-          # the one devel channel has no base: a base is read only beside a wave's channel a variable still names
-          BASE: ${{ (vars.OMX_DEVEL_CHANNEL != '' && ((github.event_name == 'push' && github.ref == 'refs/heads/devel') || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') || (inputs.channel-level != '' && inputs.channel-level == vars.OMX_DEVEL_CHANNEL))) && vars.OMX_DEVEL_BASE || '' }}
         run: |
           no() { echo "::error::$*"; exit 1; }
+          # a channel-level naming another devel tree (a wave's, which a caller still hands from a variable) is the one
+          # devel channel, said by name: there is no other
+          case $LEVEL in
+            devel/* | devel-wave-*)
+              if [ "devel/${LEVEL#devel/}" != "$ONE" ]; then
+                echo "::warning::channel-level '$LEVEL' names another devel tree: there is one devel channel, $ONE, read and written in its place (owner ruling 2026-12-07)"
+                LEVEL=$ONE
+              fi ;;
+          esac
           # a candidate (the one-base spec, section 3): a staged run into a wave's devel channel, at exactly the head it names
           if [ -n "$CANDIDATE" ]; then
             [[ $CANDIDATE =~ ^[0-9a-f]{40}$ ]] || no "candidate '$CANDIDATE' is not a full sha"
@@ -372,19 +377,13 @@ jobs:
             echo "::notice::candidate: the real package of $CANDIDATE, published into $LEVEL with its build record (build once: its merge builds nothing)"
           fi
           case $LEVEL in
-            '' | staging) printf 'devel=\nbase=\n' >> "$GITHUB_OUTPUT"; exit 0 ;;
+            '' | staging) echo 'devel=' >> "$GITHUB_OUTPUT"; exit 0 ;;
             devel/*) [[ ${LEVEL#devel/} =~ ^[a-z0-9-]+$ ]] || no "channel-level '$LEVEL' is not devel/<wave> with <wave> of [a-z0-9-]+" ;;
             *) no "channel-level is staging or devel/<wave>, not '$LEVEL'" ;;
           esac
           [ "$STAGED" = true ] || [ "$STAGING" = true ] || [ "$DEVEL_PR" = true ] || no "channel-level $LEVEL is for a staged run, a staging dry run or a pull request into devel: a release and a plain dry run read the real channel alone"
-          for b in $BASE; do
-            [[ $b =~ ^devel/[a-z0-9-]+$ ]] || no "OMX_DEVEL_BASE names '$b', not devel/<wave> with <wave> of [a-z0-9-]+"
-            [ "$b" != "$LEVEL" ] || no "OMX_DEVEL_BASE names '$b', the wave's own channel: a base is another wave's tree, read below it"
-          done
           echo "devel=$LEVEL" >> "$GITHUB_OUTPUT"
-          echo "base=$(echo $BASE)" >> "$GITHUB_OUTPUT"
           echo "::notice::this run reads the devel channel $LEVEL above staging, and a staged run publishes there alone"
-          [ -z "$BASE" ] || echo "::notice::below $LEVEL and above staging it reads the base waves $(echo $BASE), and never publishes there"
 
       # bootstrap: each entry names one sibling commit in full; bootstrap-only releases exactly one such package, of the
       # version source-ref names, against the real channel, from the sibling's source and not this repository's
@@ -545,7 +544,6 @@ jobs:
           staging-bootstrap: ${{ inputs.staging-bootstrap }}
           # a wave's devel channel above staging: the build takes what the wave's earlier lines published
           devel-channel: ${{ needs.preflight.outputs.devel-channel }}
-          devel-base: ${{ needs.preflight.outputs.devel-base }}
 
       # a staged snapshot or a dry run (a run not at a release tag) is <version>+git<commit time>.<sha>, above the release, so it meets a consumer's (>= <version>)
       # floor, above the staged build of any earlier commit, and is not pruned behind a published <version> by the installability gate
@@ -577,6 +575,7 @@ jobs:
           tag: ${{ env.RELEASE_TAG }}
           # a merge to devel: the real version, built once (.github#289)
           real: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') || inputs.candidate != '' }}
+          build-number: ${{ needs.preflight.outputs.build-number }}
           staged: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}
           dry-run: ${{ env.RELEASE_TAG == '' }}
 
@@ -594,7 +593,6 @@ jobs:
         if: ${{ !inputs.bootstrap-only }}
         with:
           channel: ${{ needs.preflight.outputs.devel-channel || ((inputs.staged || inputs.staging || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && 'staging' || '') }}
-          bases: ${{ needs.preflight.outputs.devel-base }}
           # the image this job ran in, read from the daemon by its container id (#404)
           container: ${{ job.container.id }}
 
@@ -752,8 +750,9 @@ jobs:
           staging: 'true'
           # a wave's devel channel instead of staging: devel/<wave>/deb alone is written
           channel-level: ${{ needs.preflight.outputs.devel-channel }}
-          # a merge to devel refuses, by name, a file the channel holds already, never keeps it (.github#289)
-          refuse-served: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
+          # a merge to devel publishes into devel/rolling the moment it is built (owner 2026-12-08): the same build is kept,
+          # another build under a served name republishes it there, never refused; no other tree takes it
+          republish-served: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
           # ... and records the commit that built the real package, which the promotion is tied to
           built-commit: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && github.sha || inputs.candidate }}
           # one key for both kinds: the caller's package-name, whatever the spec's Name or the deb Source
@@ -920,7 +919,6 @@ jobs:
           staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || ((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT != '') }}
           # a wave's install check reads its devel channel above staging, where its publish went
           devel-channel: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && needs.preflight.outputs.devel-channel || '' }}
-          devel-base: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) && needs.preflight.outputs.devel-base || '' }}
 
       - name: Install the new version from the channel
         if: ${{ !(inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) }}

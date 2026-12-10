@@ -16,13 +16,20 @@
 # is first vouched for by the tree script on a scratch copy (an rpm by its signature, a deb by its tree's signed
 # index): a file someone left in a devel tree is never carried into staging's signed index.
 # After the copy every promoted file is compared with its source, byte for byte.
+# USE (docs/release-operations.md, "Republishing a version"): into staging, a package of a version a USE
+# record names at staging or at the channel root (../release-preflight/used.sh) is REFUSED as a set, quoting every use,
+# before anything is copied: a used version is frozen and fixed forward. A record that cannot be read is NOT MEASURED and
+# refuses the same. The wave's used/ lines go up with its bytes (a use at devel is a use of the same bytes), appended to
+# the target's; promoting into the devel channel asks no USE. built/<name>/<version>.commit is the NEWEST build number's
+# commit (record-built.sh): with the wave's <version>-<n>.commit records beside it, it is replaced, never a clash.
 #
 # The environment: SKELETON (Fedora or Debian releases whose staging index must exist), SKELETON_ARCHES (deb),
 # CHANGELOGS_URL (deb: where staging's changelogs/ is served), as publish-rpms and publish-debs set them for staging.
 #
-# PROMOTE_TO (a level, default staging): where the wave is promoted. `staging` as above, or the ONE devel channel
-# (`channel-level.sh devel`, devel/rolling: owner ruling 2026-12-07, one rolling devel channel), which is how the
-# per-wave channels are folded into it, the same bytes, its metadata made again and signed by the same tree script.
+# PROMOTE_TO (a level, default staging): where the wave is promoted. `staging` as above. The ONE devel channel
+# (`channel-level.sh devel`, devel/rolling: owner ruling 2026-12-07) is never copied into: a merge's build publishes
+# there itself the moment it is built (owner 2026-12-08), so PROMOTE_TO=devel/rolling REPORTS the drift, each path of
+# the wave devel/rolling lacks or holds with other bytes, writes nothing and exits 0: a report, never a gate.
 # Any other level is refused by name, and so is the wave's own tree. Every refusal, comparison and report below names
 # the target tree where it says staging.
 #
@@ -41,8 +48,10 @@
 # build-once fix (a merge to devel outside the wave built it again into staging, with other bytes). Staging's build was
 # published first and a published file is never replaced, so staging's is kept: every file of the wave of that name
 # (as above) and version, its build record built/<name>/<version>.commit and its cells.tsv rows are left out, and the
-# wave's copy is reported superseded, by path. Each left-out package must be a path staging holds, else it is refused
-# (keeping staging's build of a version staging does not hold would drop the version). A token names a SOURCE package
+# wave's copy is reported superseded, by path. Staging must hold at least one of the version's files of this kind, else
+# the token is refused (keeping staging's build of a version staging does not hold would drop the version); a file of
+# the version staging lacks (an arch or binary the first build had no cell for: run 48044650418, plugin-qualify 0.23.7
+# aarch64) is left out too, reported "not in staging", never promoted beside the other build of the same NEVRA. A token names a SOURCE package
 # (or project) and version, and matches each kind by the source name that kind records (rpm: its SOURCERPM's name and
 # built/<name>/; deb: its Source field, else Package, and built/<name>/), so libdiginet=0.1.11 keeps the deb files built
 # from source libdiginet whatever their binary names. A kind holding the source at no version at all (the wave built
@@ -124,6 +133,7 @@ mkdir -p "$work/empty"
 # Release, cells.tsv, the repository and key files, changelogs) is its own and is made again for staging
 mapfile -t pkgs < <(cd "$src" && find . -type f -name "*.$kind" | sed 's|^\./||' | LC_ALL=C sort)
 mapfile -t recs < <(cd "$src" && { [ ! -d built ] || find built -type f; } | LC_ALL=C sort)
+mapfile -t uses < <(cd "$src" && { [ ! -d used ] || find used -type f -name '*.tsv'; } | LC_ALL=C sort)
 [ "${#pkgs[@]}" -gt 0 ] || {
     for k in ${PROMOTE_PACKAGES:-}; do unselected "$k"; done
     for k in ${PROMOTE_KEEP_STAGING:-}; do unmatched "$k" 0; done
@@ -147,10 +157,10 @@ keys() {
 sel=" ${PROMOTE_PACKAGES:-} " keep=" ${PROMOTE_KEEP_STAGING:-} "
 for k in ${PROMOTE_KEEP_STAGING:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+=[A-Za-z0-9.+~_-]+$ ]] || die "keep-staging '$k' is not <name>=<version>"; done
 for k in ${PROMOTE_PACKAGES:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+$ ]] || die "packages '$k' is not a package name"; done
-declare -A rows=() hit=() named=()
+declare -A rows=() hit=() named=() held=()
 superseded=()
 if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
-    picked=()
+    picked=() keptf=() keptk=()
     for f in "${pkgs[@]}"; do
         mapfile -t ks < <(keys "$src/$f")
         in=1 kept=''
@@ -162,11 +172,16 @@ if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
         for k in "${ks[@]}"; do case $keep in *" ${k% *}=${k#* } "*) kept=${k% *}=${k#* } ;; esac; done
         if [ -n "$kept" ]; then
             hit[$kept]=1
-            [ -e "$dst/$f" ] || die "keep-staging $kept: $dst_rel/$f is not there, so staging has no build of it to keep: nothing was promoted"
-            superseded+=("$f ($kept)")
+            [ -e "$dst/$f" ] && held[$kept]=1
+            keptf+=("$f") keptk+=("$kept")
             continue
         fi
         picked+=("$f"); rows["${ks[0]% *}"$'\t'"${ks[0]#* }"]=1
+    done
+    for i in ${keptf[@]+"${!keptf[@]}"}; do
+        f=${keptf[$i]} kept=${keptk[$i]}
+        [ -n "${held[$kept]:-}" ] || die "keep-staging $kept: $dst_rel/$f is not there, so staging has no build of it to keep: nothing was promoted"
+        if [ -e "$dst/$f" ]; then superseded+=("$f ($kept)"); else superseded+=("$f ($kept, not in $dst_rel)"); fi
     done
     for k in ${PROMOTE_PACKAGES:-}; do
         [ -n "${hit[$k]:-}" ] || unselected "$k"
@@ -187,6 +202,32 @@ if [ -n "${PROMOTE_PACKAGES:-}${PROMOTE_KEEP_STAGING:-}" ]; then
     [ "${#pkgs[@]}" -gt 0 ] || { echo "promote-wave: nothing of $rel is left to promote once ${PROMOTE_KEEP_STAGING:+the kept versions }are left out"; exit 0; }
 fi
 
+# INTO THE ONE DEVEL CHANNEL THIS IS A DRIFT REPORT, NEVER A COPY AND NEVER A GATE (owner 2026-12-08: a merge's build
+# publishes into devel/rolling the moment it is built, build-rpm.yml / build-deb.yml republish-served): every package and
+# build record of the wave is compared with devel/rolling by path, and what devel/rolling lacks or holds with other bytes
+# is listed (and written to the job summary); nothing is written, and the exit is 0 whatever it finds
+if [ "$to" = "$one" ]; then
+    missing=0 differs=0 same=0
+    report=$(mktemp)
+    for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
+        if [ ! -e "$dst/$f" ]; then
+            echo "drift: $dst_rel lacks $f (the wave's $rel/$f)" >> "$report"; missing=$((missing + 1))
+        elif ! cmp -s "$src/$f" "$dst/$f"; then
+            echo "drift: $dst_rel/$f has other bytes than $rel/$f (a later build of the merge published it)" >> "$report"; differs=$((differs + 1))
+        else
+            same=$((same + 1))
+        fi
+    done
+    cat "$report"
+    echo "drift $rel -> $dst_rel: $missing missing, $differs with other bytes, $same the same; nothing was written (a report, never a gate)"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        { echo "### drift $rel -> $dst_rel"; echo; echo "$missing missing, $differs with other bytes, $same the same"; echo
+          sed 's/^/- /' "$report"; } >> "$GITHUB_STEP_SUMMARY"
+    fi
+    rm -f "$report"
+    exit 0
+fi
+
 # the wave's tree vouched for as a publish vouches for what it did not place, on a scratch copy (the tree is not written)
 if [ -n "$key" ]; then
     cp -a "$src" "$work/vouch"
@@ -201,12 +242,42 @@ if [ -n "$key" ]; then
     fi
 fi
 
+# a used version is frozen: a package of a version a USE record names at staging or above refuses the whole set, each
+# use quoted (used.sh), before anything is copied
+if [ "$to" = staging ]; then
+    used=0
+    declare -A asked=()
+    for f in "${pkgs[@]}"; do
+        [ ! -e "$dst/$f" ] || continue
+        while read -r n v; do
+            [ -z "${asked[$n $v]:-}" ] || continue
+            asked[$n $v]=1
+            for lv in "staging:$dst" "production:$channel/$kind"; do
+                [ -d "${lv#*:}" ] || continue
+                rc=0; out=$(LEVEL=${lv%%:*} "$here/../release-preflight/used.sh" "${lv#*:}" "$n" "$v" 2>&1) || rc=$?
+                case $rc in
+                    1) ;;
+                    0) printf '%s\n' "$out" | sed "s|^|refused $f: |" >&2; used=1 ;;
+                    *) printf '%s\n' "$out" >&2; echo "refused $f: whether v$v of $n is used is NOT MEASURED" >&2; used=1 ;;
+                esac
+            done
+        done < <(keys "$src/$f")
+    done
+    [ "$used" = 0 ] || die "a used version is frozen: fix forward with a newer version (a published version is never rebuilt over): nothing was copied"
+fi
+
 # a path staging holds with other bytes refuses the whole promotion; the same bytes are kept
 clash=0 kept=0
 declare -a new=()
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
     if [ -e "$dst/$f" ]; then
         if cmp -s "$src/$f" "$dst/$f"; then kept=$((kept + 1)); continue; fi
+        # the newest build number's pointer moves with a newer build number (record-built.sh), never a clash
+        case $f in
+            built/*/*.commit)
+                b=${f%.commit}
+                if [[ ! ${b##*/} =~ -[0-9]+$ ]] && compgen -G "$src/$b-[0-9]*.commit" > /dev/null; then new+=("$f"); continue; fi ;;
+        esac
         echo "refused $dst_rel/$f: $to holds it with other bytes than $rel/$f, and a promotion never replaces a published file" >&2
         clash=1
     else
@@ -250,6 +321,15 @@ else
     label=OpenMixer-Staging; [ "$to" = staging ] || label=OpenMixer-Devel
     LABEL=$label EMPTY_OK=true "$here/../publish-debs/publish-tree.sh" "$dst" "$work/debs" ${key:+"$key"}
 fi
+
+# the wave's USE records go up with its bytes: every line the target does not hold is appended (record-use.sh's lines)
+for u in ${uses[@]+"${uses[@]}"}; do
+    mkdir -p "$(dirname "$dst/$u")"
+    touch "$dst/$u"
+    # grep, not awk's FNR == NR: an empty target file would make the wave's lines read as the target's
+    { grep -vxF -f "$dst/$u" "$src/$u" || true; } | grep -v '^$' > "$work/use-new" || true
+    cat "$work/use-new" >> "$dst/$u"
+done
 
 # every promoted file is the wave's, byte for byte, at its path
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do

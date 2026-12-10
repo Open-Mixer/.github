@@ -14,6 +14,9 @@
 #     &base=devel&state=open, the lookup langpacks-fill.yml makes). Without it such a dry run installed from the real
 #     channel alone and a devel pull request needing what devel staged went red until that reached production
 #     (plugin-qualify#242, run 46883229444).
+#   - a workflow_dispatch of a wave merge-train branch (wave/<W>/mtrain/<repo>/<n>, made by wave-trains.sh push-github):
+#     a train is a pull request into devel in all but the open request, so it reads devel/rolling and staging too; the
+#     branch name says so, with no lookup (a train installed omx-contract 0.25.1 from staging while devel served 0.27.0).
 # Anything else is not: a pull request into main (a production pull request reads the real channel alone), a dispatch of
 # a branch with no open pull request into devel, a tag, a push, and every channel but OpenMixer's (RELEASE_PACKAGE
 # openmixer-release). A lookup that fails is a warning, named, and the run keeps the real channel alone, as before.
@@ -29,6 +32,7 @@ case ${EVENT:-} in
   *) answer false "a $EVENT run: no pull request" ;;
 esac
 [ "${REF_TYPE:-}" = branch ] || answer false "a dispatch of the ${REF_TYPE:-?} ${REF_NAME:-?}: no pull request"
+case ${REF_NAME:-} in wave/*/mtrain/*) answer true "a dispatch of the merge-train branch $REF_NAME: a run into devel, the devel channel and staging are read" ;; esac
 [ -n "${REF_NAME:-}" ] && [ -n "${REPO:-}" ] && [ -n "${OWNER:-}" ] && [ -n "${API:-}" ] \
   || answer false "a dispatch without its branch, repository or API named: no pull request asked for"
 body=$(curl -fsS --retry 3 --retry-delay 2 --connect-timeout 20 -G \

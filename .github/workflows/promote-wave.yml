@@ -47,7 +47,7 @@ on:
       to:
         type: string
         default: 'staging'
-        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), which folds a wave''s channel into it (owner ruling 2026-12-07)'
+        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), a drift REPORT that writes nothing: a merge''s build publishes there itself (owner 2026-12-08)'
       keep-staging:
         type: string
         default: ''
@@ -85,7 +85,7 @@ on:
       to:
         type: string
         default: 'staging'
-        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), which folds a wave''s channel into it (owner ruling 2026-12-07)'
+        description: 'The level promoted into: staging, or the one devel channel devel/rolling (channel-level.sh devel), a drift REPORT that writes nothing: a merge''s build publishes there itself (owner 2026-12-08)'
       keep-staging:
         type: string
         default: ''

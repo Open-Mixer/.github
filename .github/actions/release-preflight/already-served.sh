@@ -14,11 +14,16 @@
 # to staging, so a version staged before is published already and is never built again (.github#289).
 # DEVEL_TREE=devel/<wave> reads that wave's devel channel, devel/<wave>/rpm and devel/<wave>/deb, as well (a run that
 # publishes into it: docs/release-operations.md, "The three channel levels"); another wave's tree is never read.
+# ONLY_TREE=true with DEVEL_TREE reads that tree ALONE: a path outside it is skipped (a merge to devel is judged against
+# devel/rolling, the tree it publishes into: what staging or the root serves and devel/rolling lacks is published there).
 # REAL_ONLY=true counts real builds alone: a file whose name carries a snapshot stamp (.git, +git, ~git) is skipped. A
 # dispatched staged run builds a snapshot of the tree's version, and a snapshot of a version published as a real build is
 # retired (.github#289): the version is bumped on devel instead.
-# ON_SERVED=notice reports a served version as ::notice:: lines and exits 3, not 1: a merge to devel whose version is
-# published already publishes nothing and stays green (the pull request into devel only reports a missing raise).
+# ON_SERVED=notice reports a served version as ::notice:: lines and exits 3, not 1: SERVED is not the refusal, USED is
+# (docs/release-operations.md, "Republishing a version"). The caller then asks its second question: a
+# merge to devel whether the tree changed since the recorded build (../package-paths/served-change.sh: the next build
+# number, or nothing to publish, said), a tag release whether a USE record names the version (used.sh: the next build
+# number while unused, refused quoting each use once used).
 set -uo pipefail
 tag=$1; shift
 ver=${tag#v}
@@ -28,6 +33,10 @@ while IFS= read -r path; do
   base=${path##*/} full=$path
   if [ "${REAL_ONLY:-false}" = true ]; then
     case $base in *.git*|*+git*|*~git*) continue ;; esac
+  fi
+  if [ "${ONLY_TREE:-false}" = true ]; then
+    [ -n "${DEVEL_TREE:-}" ] || { echo "::error::ONLY_TREE needs DEVEL_TREE, the tree judged alone" >&2; exit 2; }
+    case $path in "$DEVEL_TREE"/*) ;; *) continue ;; esac
   fi
   if [ -n "${DEVEL_TREE:-}" ]; then path=${path#"$DEVEL_TREE"/}; fi
   if [ "${STAGING:-false}" = true ]; then path=${path#staging/}; fi
@@ -55,7 +64,7 @@ if [ -n "$found" ] && [ "${ON_SERVED:-error}" = notice ]; then
   exit 3
 fi
 if [ -n "$found" ]; then
-  for f in $found; do echo "::error::$tag is already served: $f (the channel holds this version; bump the version, or set republish for a rerun that must finish a partial publish)"; done
+  for f in $found; do echo "::error::$tag is already served: $f (the channel holds this version: it is republished as its next build number with ON_SERVED=notice while no USE record names it; set republish for a rerun that must finish a partial publish)"; done
   if [ "${REAL_ONLY:-false}" = true ]; then
     echo "::error::$tag is published as a real build: a snapshot of a published version is retired: bump the version on devel"
   elif [ "${STAGING:-false}" = true ]; then

@@ -12,6 +12,10 @@
 # fedoraNN, the name of a record set measured on that release (plugin-db-qualification), is data and not a release: it
 # is taken out of each line before the match. Logic and planted arms: Open-Mixer/omx-panel#148 @7d4fc3a
 # tools/test/workflow-fedora-check.sh, generalised from "44" to "not in the allowed list".
+# ONE Node major per repository: a dnf install of plain nodejs (or nodejs-npm) is refused when any dnf install of the same
+# repository's workflows names nodejsNN (omx-dsp#225: public-sources installed nodejs where the rest installed nodejs26,
+# and omx-contract's nodejsNN-bin conflicts with Fedora's own nodejs; found only at the merge door). Plain nodejs in every
+# workflow is one major and passes; apt's nodejs is Debian's and is not read.
 # Exit 0 clean, 1 a hit (each line named), 2 no .github/workflows to check (an empty check proves nothing).
 set -eu
 self=$0
@@ -45,11 +49,16 @@ check() {
 		}
 	}
 	BEGIN { k = split(allowed, tmp, /[ ,]+/); for (i = 1; i <= k; i++) if (tmp[i] != "") ok[i] = tmp[i] }
-	FNR == 1 { fed = 0 }
+	FNR == 1 { fed = 0; dnf = 0 }
 	{
 		l = $0
 		sub(/^[[:space:]]*#.*/, "", l); sub(/[[:space:]]#.*/, "", l)  # outside comments
 		gsub(/fedora[0-9]+/, "", l)                                    # record-set name: data
+		# Node: a dnf context runs from a line naming dnf over its continuation lines, to the next YAML key, list item or apt
+		if (l ~ /(^|[^A-Za-z0-9_-])dnf([^A-Za-z0-9_-]|$)/) dnf = 1
+		else if (l ~ /^[[:space:]]*-[[:space:]]/ || l ~ /^[[:space:]]*[A-Za-z_-]+:/ || l ~ /apt(-get)?[[:space:]]/) dnf = 0
+		if (dnf && l ~ /(^|[[:space:]"\047])nodejs[0-9]+([^0-9]|$)/) major = 1
+		if (dnf && l ~ /(^|[[:space:]"\047])nodejs(-[a-z]+)?([[:space:]"\047]|$)/) plain[++np] = FILENAME ":" FNR ": plain nodejs where another dnf install names its major (install nodejsNN like the rest): " $0
 		rel(l, "fedora:", "image fedora:")                          # rule:image
 		rel(l, "fc", "cell fc")                            # rule:fc
 		if (l ~ /fedora/) nums(l, "fedora line carries")              # rule:fedoraline
@@ -59,10 +68,12 @@ check() {
 			n = l; gsub(/[^0-9]/, "", n)
 			if (bad(n)) print FILENAME ":" FNR ": fedora block list item " n ": " $0
 		}
-	}' || true)
+	}
+	END { if (major) for (i = 1; i <= np; i++) print plain[i] } # rule:node
+	' || true)
 	if [ -n "$out" ]; then
 		printf '%s\n' "$out" | sort -u
-		echo "fedora-workflow-check: a Fedora release outside the allowed list ($ALLOWED) in .github/workflows" >&2
+		echo "fedora-workflow-check: a Fedora release outside the allowed list ($ALLOWED), or plain nodejs beside nodejsNN, in .github/workflows" >&2
 		return 1
 	fi
 	echo "fedora-workflow-check: no Fedora release outside ($ALLOWED) in .github/workflows"
@@ -72,10 +83,11 @@ if [ "${1:-}" = "--self-test" ]; then
 	t=$(mktemp -d)
 	trap 'rm -rf "$t"' EXIT
 	fails=0
-	plant() { # name, expected rc, yaml body [, allowed list]
+	plant() { # name, expected rc, yaml body [, allowed list [, a second workflow's body]]
 		local d=$t/$1 rc=0
 		mkdir -p "$d/.github/workflows"
 		printf '%s\n' "$3" > "$d/.github/workflows/ci.yml"
+		[ -z "${5:-}" ] || printf '%s\n' "$5" > "$d/.github/workflows/release.yml"
 		ALLOWED_FEDORA=${4:-45} "$self" "$d" >/dev/null 2>&1 || rc=$?
 		if [ "$rc" != "$2" ]; then echo "self-test FAIL $1: rc $rc, want $2" >&2; fails=$((fails + 1)); fi
 	}
@@ -123,8 +135,22 @@ if [ "${1:-}" = "--self-test" ]; then
 	plant fc45inname 0 'name: omx (fc45, x86_64) rpm-0.1-1.fc45.x86_64'
 	plant fc3digit 0 'name: build-fc144-x'
 	plant fedoratag44x 0 'image: fedora:44abc'
+	# ONE Node major per repository (omx-dsp#225: public-sources installed plain nodejs, every other workflow nodejs26):
+	# a dnf install of plain nodejs (or nodejs-npm) is refused when a workflow of the same repository installs nodejsNN
+	plant nodemixed 1 'run: dnf install -y make nodejs26 python3' 45 'run: dnf install -y --setopt=x=y make git nodejs python3'
+	plant nodemixedone 1 'run: |
+          dnf install -y nodejs26 nodejs26-npm
+          dnf install -y nodejs-npm git'
+	plant nodefolded 1 'run: dnf install -y nodejs26' 45 'run: >-
+          dnf install -y --setopt=install_weak_deps=False git make
+          tmux nodejs ansible-core'
+	plant nodeplainonly 0 'run: dnf install -y git nodejs npm' 45 'run: dnf install -y nodejs-npm'
+	plant nodeversioned 0 'run: dnf install -y nodejs26 nodejs26-bin nodejs26-npm' 45 'run: dnf install -y nodejs22 nodejs26'
+	plant nodeapt 0 'run: dnf install -y nodejs26' 45 'run: apt-get install -y nodejs npm'
+	plant nodecomment 0 'run: dnf install -y nodejs26 # was: dnf install nodejs
+      # dnf install nodejs'
 	if [ "$fails" != 0 ]; then echo "fedora-workflow-check: self-test $fails red" >&2; exit 1; fi
-	echo "fedora-workflow-check: self-test green (12 reference arms + 17)"
+	echo "fedora-workflow-check: self-test green (12 reference arms + 24)"
 	exit 0
 fi
 

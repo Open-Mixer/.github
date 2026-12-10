@@ -57,9 +57,9 @@ sab "the caller's packages before the channel" 's/^      - run: dnf install -y -
 cat > "$t/kept.py" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("fill", sys.argv[1]); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-for r in ("main", "openmixer-v1", "openmixer-v2", "release/3.1", "settle/12", "wave-verify/n20-0123456789ab", "trunk"):
+for r in ("main", "openmixer-v1", "openmixer-v2", "release/3.1", "settle/12", "wave-verify/n20-0123456789ab", "wave/devel-wave-n36/mtrain/plugin-qualify/12", "trunk"):
     assert m.kept_ref(r, "trunk"), f"{r} is not refused"
-for r in ("lane/langpacks", "lane/main-fix", "feature", "releases/x", "mainline", "lane/wave-verify"):
+for r in ("lane/langpacks", "lane/main-fix", "feature", "releases/x", "mainline", "lane/wave-verify", "lane/wave/x", "waves/x"):
     assert not m.kept_ref(r, "trunk"), f"{r} is refused"
 print("ok   fill.py refuses the default branch and every kept name, allows lane/*")
 PY
@@ -72,6 +72,7 @@ ksab() { # name sed-expr
 ksab "the kept-name check removed" 's/^    return bool(ref) and (ref == default.*/    return False/'
 ksab "the release branches no longer kept" 's/"openmixer-v", "release\/", "settle\/"/"openmixer-v", "settle\/"/'
 ksab "the wave-verify refs no longer kept" 's/, "wave-verify\/"//'
+ksab "the wave train refs no longer kept" 's/, "wave\/"//'
 ksab "the default branch no longer kept" 's/ref == default or //'
 grep -q 'kept_ref(env\["GITHUB_HEAD_REF"\]' "$fillpy" || { echo "FAIL fill.py does not apply kept_ref to the push target"; fail=1; }
 # The dispatch check, run for real (its inline script is lifted out of the workflow, the API is a fixture server). %7 ruling
@@ -121,9 +122,9 @@ port=$(cat "$t/port")
 nokept() { grep -q 'kept=true' <<<"$outputs" && return 1; return 0; }
 case_all() { # workflow-file tag
   local w=$1 n=$2 r
-  for r in release/plugin-qualify-0.20.7 settle/12 wave-verify/n20-0123456789ab openmixer-v1 main trunk; do
+  for r in release/plugin-qualify-0.20.7 settle/12 wave-verify/n20-0123456789ab wave/devel-wave-n36/mtrain/plugin-qualify/12 openmixer-v1 main trunk; do
     dispatch_check "$w" "$r" || continue
-    if [ "$rc" = 0 ] && grep -q '^kept=true$' <<<"$outputs" && grep -qF "fill skipped: $r is a kept ref; no strings are filled on a release or wave-verify branch" <<<"$out"; then echo "ok   $n: a dispatch on $r skips cleanly"; else echo "FAIL $n: a dispatch on $r: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
+    if [ "$rc" = 0 ] && grep -q '^kept=true$' <<<"$outputs" && grep -qF "fill skipped: $r is a kept ref; no strings are filled on a release, wave-verify or wave train branch" <<<"$out"; then echo "ok   $n: a dispatch on $r skips cleanly"; else echo "FAIL $n: a dispatch on $r: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi
   done
   dispatch_check "$w" lane/with-pr
   if [ "$rc" = 0 ] && grep -q '^head-sha=abc123$' <<<"$outputs" && nokept; then echo "ok   $n: a lane with an open pull request still fills"; else echo "FAIL $n: lane with a PR: rc=$rc outputs=[$outputs] out=[$out]"; fail=1; fi

@@ -49,13 +49,11 @@ inputs:
     description: >-
       The version a merge to devel publishes into its wave's devel channel (its spec's Version, or its debian/changelog's;
       with channel-level empty, a merge outside a wave, nothing is built or published: skip is true), with
-      require-tag false: the already-served check runs for v<devel-version> over the channel root AND staging, and a
-      version either holds publishes nothing, green (the output skip is true, a ::notice:: names the served files), ONLY
-      when no path since the commit that built it (staging/<kind>/built/<name>/<version>.commit) changes a package
-      (package-paths.sh, with exempt); any other path is red, each named with the served version, and so is a served
-      version with no such record. The pull request into devel is red for the same change (devel-bump-check).
-      A merge to devel builds the real package once; a change after a published build is a new version (.github#289).
-      Empty for every other run.
+      require-tag false: the already-served check runs for v<devel-version> over the channel root, staging and the devel
+      tree. Devel is always republishable (docs/release-operations.md, "Republishing a version"): a served
+      version whose tree changed a package path since its recorded build (or whose change cannot be judged) builds and
+      publishes the NEXT build number (output build-number); one whose recorded build is this commit, or that changed
+      exempt paths alone, publishes nothing and says why in one ::notice:: (skip true). Empty for every other run.
     default: ''
   name:
     description: the source package, whose built/ record a merge to devel of a served version is judged by
@@ -88,8 +86,11 @@ inputs:
 
 outputs:
   skip:
-    description: "'true' when a merge to devel carries a version published already: the caller builds and publishes nothing"
+    description: "'true' when a merge to devel carries a version whose recorded build is this tree (or exempt paths alone changed): the caller builds and publishes nothing, and a ::notice:: says why"
     value: ${{ steps.check.outputs.skip || 'false' }}
+  build-number:
+    description: "the build number a real build publishes (../publish-rpms/build-number.sh: one more than any level holds of the version, 1 for a new one); empty for a dry run and a snapshot"
+    value: ${{ steps.check.outputs.build-number }}
 
 runs:
   using: composite
@@ -195,21 +196,31 @@ runs:
           [ -n "$PACKAGES" ] || { echo "::error::a merge to devel names no packages: cannot tell whether v$DEVEL_VERSION is published"; exit 1; }
           [ "$REPUBLISH" != true ] || { echo "::error::a merge to devel never republishes: a published version is never built again"; exit 1; }
           tree "v$DEVEL_VERSION" strict
-          rc=0; STAGING=true ON_SERVED=notice "$GITHUB_ACTION_PATH/already-served.sh" "v$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths || rc=$?
+          # PUBLISH ON BUILD (owner 2026-12-08): the merge publishes into the devel channel it builds for, devel/rolling, and
+          # is judged against that tree ALONE (ONLY_TREE): a version staging or the root serves but devel/rolling lacks is
+          # built and published, never skipped as published already, or devel/rolling would never hold it
+          rc=0; ONLY_TREE=true ON_SERVED=notice "$GITHUB_ACTION_PATH/already-served.sh" "v$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths || rc=$?
           case $rc in
-            0) echo "skip=false" >> "$GITHUB_OUTPUT" ;;
+            # not in devel/rolling: the next build number of every level (build-number.sh), so one number names one set of
+            # bytes everywhere and a later promotion never meets other bytes under it
+            # shellcheck disable=SC2086 # PACKAGES is a list of names, split on purpose
+            0) echo "skip=false" >> "$GITHUB_OUTPUT"
+               echo "build-number=$("$GITHUB_ACTION_PATH/../publish-rpms/build-number.sh" "$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths)" >> "$GITHUB_OUTPUT" ;;
             3) ;;
             *) exit "$rc" ;;
           esac
           if [ "$rc" = 3 ]; then
-            # served: green only when nothing that can change a package changed, since the recorded build, or, with no
-            # record (a version published before the records), in this push itself (../package-paths/served-change.sh)
+            # served: DEVEL IS ALWAYS REPUBLISHABLE (republish-unused-version §3; no USE is asked on devel). The next build
+            # number is built when a package path changed since the recorded build, or, with no record (a version
+            # published before the records), in this push itself, or when that cannot be judged
+            # (../package-paths/served-change.sh exit 4); nothing is published, said in one notice, only when the bytes
+            # would be the recorded build's: the record is this commit, or exempt paths alone changed (exit 0)
+            # shellcheck disable=SC2086 # PACKAGES is a list of names, split on purpose
+            next=$("$GITHUB_ACTION_PATH/../publish-rpms/build-number.sh" "$DEVEL_VERSION" $PACKAGES < /tmp/tree.paths)
+            last=$((next - 1))
             [ -n "$NAME" ] && [ -n "$KIND" ] || { echo "::error::v$DEVEL_VERSION is published, and the preflight names no package-name and kind to read the record of its build by"; exit 1; }
-            rec=staging/$KIND/built/$NAME/$DEVEL_VERSION.commit built=''
-            # a wave's own record first: the build its devel channel serves
-            if [ -n "$devel_tree" ] && grep -qxF "$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit" /tmp/tree.paths; then
-              rec=$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit
-            fi
+            # the record of the build devel/rolling serves: the tree the merge publishes into, judged alone
+            rec=$devel_tree/$KIND/built/$NAME/$DEVEL_VERSION.commit built=''
             if grep -qxF "$rec" /tmp/tree.paths; then
               code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/built.commit -w '%{http_code}' \
                 -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github.raw" \
@@ -228,12 +239,21 @@ runs:
               export EXEMPT
               [ -z "$judged" ] || echo "::notice::$judged: this push is judged by the value at $fromlabel; a changed bump-exempt takes effect once a build or push starts from it"
             fi
-            "$GITHUB_ACTION_PATH/../package-paths/served-change.sh" "$DEVEL_VERSION" "$rec" "$built" "${BEFORE:-}" "this push (github.event.before..HEAD)" || {
-              [ -z "$judged" ] || echo "::error::$judged: judged by the value at $fromlabel, so the change above is packaged"
-              exit 1
-            }
-            echo "::notice::v$DEVEL_VERSION is published already: this merge to devel builds and publishes nothing"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+            head=$(git rev-parse HEAD 2>/dev/null || true)
+            if [ -n "$built" ] && [ "$built" = "$head" ]; then
+              echo "::notice::v$DEVEL_VERSION build $last is the tree at $head: nothing to publish"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            src=0; "$GITHUB_ACTION_PATH/../package-paths/served-change.sh" "$DEVEL_VERSION" "$rec" "$built" "${BEFORE:-}" "this push (github.event.before..HEAD)" || src=$?
+            case $src in
+              0) echo "::notice::v$DEVEL_VERSION build $last${built:+ ($built)} and $head differ in no package path: nothing to publish"
+                 echo "skip=true" >> "$GITHUB_OUTPUT" ;;
+              4) [ -z "$judged" ] || echo "::notice::$judged: judged by the value at $fromlabel, so the change above is packaged"
+                 echo "::notice::v$DEVEL_VERSION is served as build $last: this merge to devel publishes build $next of it"
+                 echo "skip=false" >> "$GITHUB_OUTPUT"; echo "build-number=$next" >> "$GITHUB_OUTPUT" ;;
+              *) exit "$src" ;;
+            esac
           fi
         elif [ -n "${STAGED_VERSION:-}" ]; then
           [ -n "$PACKAGES" ] || { echo "::error::a staged run names no packages: cannot tell whether v$STAGED_VERSION is published"; exit 1; }
@@ -243,5 +263,38 @@ runs:
           echo "::notice::catch-up of $TAG: the version is served, so the already-served check does not run; the plan holds only the cells the channel lacks, and the publish refuses to write any file the channel holds"
         elif [ "$REQUIRE_TAG" = true ] && [ -n "$PACKAGES" ] && [ "$REPUBLISH" != true ]; then
           tree "$TAG" partial
-          "$GITHUB_ACTION_PATH/already-served.sh" "$TAG" $PACKAGES < /tmp/tree.paths
+          # served AND used refuses (republish-unused-version §5): a version production serves is republished as its next
+          # build number while no USE record at production names it, and refused quoting every use once one does
+          rc=0; ON_SERVED=notice "$GITHUB_ACTION_PATH/already-served.sh" "$TAG" $PACKAGES < /tmp/tree.paths || rc=$?
+          case $rc in
+            0) echo "build-number=1" >> "$GITHUB_OUTPUT" ;;
+            3) ver=${TAG#v}
+               [ -n "$NAME" ] && [ -n "$KIND" ] || { echo "::error::$TAG is served, and the preflight names no package-name and kind to read its USE records by: NOT MEASURED, nothing is published"; exit 1; }
+               # used/ of the channel root (production), fetched into a tree used.sh reads; a record that answers neither
+               # 200 nor 404 leaves no tree, and used.sh says NOT MEASURED (exit 2)
+               ut=/tmp/used-root/$KIND rp=$KIND/used/$NAME/$ver.tsv
+               rm -rf /tmp/used-root
+               code=$(curl -s --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o /tmp/used.tsv -w '%{http_code}' \
+                 -H "Authorization: Bearer $PAGES_TOKEN" -H "Accept: application/vnd.github.raw" \
+                 "https://api.github.com/repos/$TARGET/contents/$rp") || code=000
+               case $code in
+                 200) mkdir -p "$ut/used/$NAME"; cp /tmp/used.tsv "$ut/used/$NAME/$ver.tsv" ;;
+                 404) mkdir -p "$ut" ;;
+                 *) echo "::error::$rp of $TARGET answered HTTP $code" ;;
+               esac
+               urc=0; uses=$(LEVEL=production "$GITHUB_ACTION_PATH/used.sh" "$ut" "$NAME" "$ver" 2>&1) || urc=$?
+               case $urc in
+                 1) # shellcheck disable=SC2086 # PACKAGES is a list of names, split on purpose
+                    next=$("$GITHUB_ACTION_PATH/../publish-rpms/build-number.sh" "$ver" $PACKAGES < /tmp/tree.paths)
+                    echo "::notice::$TAG is served and no USE record names it: this release publishes build $next of it"
+                    echo "build-number=$next" >> "$GITHUB_OUTPUT" ;;
+                 0) while IFS= read -r u; do echo "::error::$u"; done <<< "$uses"
+                    echo "::error::a used version is frozen: fix forward with a newer version (a published version is never rebuilt over)"
+                    exit 1 ;;
+                 *) printf '%s\n' "$uses" | sed 's/^/::error::/'
+                    echo "::error::$TAG is served and whether it is used is NOT MEASURED: nothing is published"
+                    exit 1 ;;
+               esac ;;
+            *) exit "$rc" ;;
+          esac
         fi

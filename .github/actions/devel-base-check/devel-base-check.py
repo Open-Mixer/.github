@@ -18,10 +18,12 @@
 # caller's origin, git ls-remote); unset, the checker asks the root's origin itself, and an origin it cannot read is
 # exit 2, never a pass.
 #
-# The check never turns a main red: it refuses only where the run's target branch is devel (OMX_TARGET_BRANCH, which the
-# action sets to the pull request's base or else the pushed or dispatched ref: a pull request into devel, a push to
-# devel, a dispatch on devel). On any other target (main, testing, a tag) each finding is a ::notice:: and the exit is 0:
-# a main gets the fixed workflows when devel promotes. Unset (a desk run), it refuses.
+# RETIRED AS A GATE by the ONE rolling devel channel (owner ruling 2026-12-07): add-openmixer reads devel/rolling and no
+# base wave whatever a step passes (devel-level.sh), so a missing devel-base, or a bare call, no longer changes what a
+# job installs. In CI (OMX_TARGET_BRANCH set by the action: any pull request's base or ref, devel included) each finding
+# is a ::notice:: and the exit is 0; the expressions it names may be dropped. Unset (a desk run, the self-test), it still
+# refuses, so the reader stays proven. omx-plugins#243 (2026-12-08) read four base waves through the pair this check
+# demanded.
 #
 # Read: .github/workflows/*.y{a,}ml (every job's steps) and .github/actions/**/action.y{a,}ml (a composite action's
 # steps). A step is an add-openmixer step when its uses names .github/actions/add-openmixer (the shared action at any
@@ -293,9 +295,10 @@ def self_test():
 
 
 def scoped(root):
-    """check(root), refusing only where the run's target branch is devel; elsewhere every finding is a notice"""
+    """check(root), refusing only on a desk run (no OMX_TARGET_BRANCH); in CI every finding is a notice (retired as a gate
+    by the one rolling devel channel, owner ruling 2026-12-07)"""
     target = os.environ.get("OMX_TARGET_BRANCH")
-    if target is None or target == "devel":
+    if target is None:
         return check(root)
     import io
     buf_out, buf_err = io.StringIO(), io.StringIO()
@@ -310,13 +313,14 @@ def scoped(root):
         return 0
     for line in (buf_out.getvalue() + buf_err.getvalue()).splitlines():
         print(f"::notice title=devel-base-check::{line}")
-    print(f"devel-base-check: the run's target branch is {target!r}, not devel: the findings above are notices, the check "
-          "passes (it refuses on a pull request into devel, a push to devel and a dispatch on devel)")
+    print(f"devel-base-check: target branch {target!r}: the findings above are notices, the check passes (retired as a gate: "
+          "add-openmixer reads the one devel channel devel/rolling and no base wave whatever a step passes, owner ruling "
+          "2026-12-07)")
     return 0
 
 
 def scope_self_test(t):
-    """a bare tree in a repository with a devel branch: a devel run refuses it, a main run passes with a notice"""
+    """a bare tree in a repository with a devel branch: a desk run refuses it, every CI run passes with a notice"""
     import io
     d = os.path.join(t, "scope")
     os.makedirs(os.path.join(d, ".github/workflows"))
@@ -324,7 +328,7 @@ def scope_self_test(t):
         fh.write("jobs:\n  a:\n    steps:\n      - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1\n")
     fails, saved = 0, {k: os.environ.get(k) for k in ("OMX_HAS_DEVEL", "OMX_TARGET_BRANCH")}
     os.environ["OMX_HAS_DEVEL"] = "true"
-    for target, want, notice in (("devel", 1, False), ("main", 0, True), ("testing", 0, True), (None, 1, False)):
+    for target, want, notice in (("devel", 0, True), ("main", 0, True), ("testing", 0, True), (None, 1, False)):
         if target is None:
             os.environ.pop("OMX_TARGET_BRANCH", None)
         else:
