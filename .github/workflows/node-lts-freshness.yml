@@ -29,7 +29,7 @@ jobs:
         run: |
           set -o pipefail
           [ -n "$REPO" ] && [ -n "$GH_TOKEN" ] || { echo 'NODE_PACKAGING_REPO (variable) and NODE_FRESHNESS_TOKEN (secret) must both be set' >&2; exit 2; }
-          gh api "repos/$REPO/contents/packaging/node/SHA256SUMS" -H 'Accept: application/vnd.github.raw' > SHA256SUMS
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$REPO/contents/packaging/node/SHA256SUMS" -o SHA256SUMS
           curl -fsS https://nodejs.org/dist/index.json -o index.json
           rc=0; out=$(tools/node-lts-freshness.sh SHA256SUMS index.json) || rc=$?
           echo "$out"
