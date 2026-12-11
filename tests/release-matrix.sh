@@ -260,17 +260,17 @@ print("ok   a matrix or a variable that is neither quick nor full fails the firs
 # the fc45 x86_64 rpm alone, and run no deb job; unset or any other value, a merge to devel is the full matrix as before,
 # and nothing but a push to devel reads it
 NONE = {"rpm": None, "deb": []}
-DEVEL_ON = {"rpm": ["fc45, x86_64"], "deb": []}
+DEVEL_ON = {"rpm": [], "deb": []}  # a merge to devel runs no job (the devel channel is the cluster's, owner 2026-12-11)
 # (what, inputs, event, ref type, branch, OMX_RELEASE_MATRIX, OMX_DEVEL_MATRIX, the set per kind, the jobs per kind)
 devel_cases = [
-    ("a merge to devel, the switch on", {}, "push", "branch", "devel", None, "rpm-x86_64", {"rpm": "quick", "deb": None}, DEVEL_ON),
-    ("a merge to devel, the switch on, while the wave is open", {}, "push", "branch", "devel", "quick", "rpm-x86_64", {"rpm": "quick", "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch on", {}, "push", "branch", "devel", None, "rpm-x86_64", {"rpm": None, "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch on, while the wave is open", {}, "push", "branch", "devel", "quick", "rpm-x86_64", {"rpm": None, "deb": None}, DEVEL_ON),
     ("a merge to devel, the switch on, a caller listing fc44 fc45", {"fedora-versions": '["44", "45"]'}, "push", "branch", "devel", None, "rpm-x86_64",
-     {"rpm": "quick", "deb": None}, DEVEL_ON),
-    ("a merge to devel, the switch unset", {}, "push", "branch", "devel", None, None, {"rpm": "full", "deb": "full"}, FULL),
-    ("a merge to devel, the switch unset, while the wave is open", {}, "push", "branch", "devel", "quick", None, {"rpm": "full", "deb": "full"}, FULL),
-    ("a merge to devel, the switch some other value", {}, "push", "branch", "devel", None, "rpm", {"rpm": "full", "deb": "full"}, FULL),
-    ("a merge to devel, the switch some other value (quick)", {}, "push", "branch", "devel", None, "quick", {"rpm": "full", "deb": "full"}, FULL),
+     {"rpm": None, "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch unset", {}, "push", "branch", "devel", None, None, {"rpm": None, "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch unset, while the wave is open", {}, "push", "branch", "devel", "quick", None, {"rpm": None, "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch some other value", {}, "push", "branch", "devel", None, "rpm", {"rpm": None, "deb": None}, DEVEL_ON),
+    ("a merge to devel, the switch some other value (quick)", {}, "push", "branch", "devel", None, "quick", {"rpm": None, "deb": None}, DEVEL_ON),
     ("a tag push, the switch on", {"publish": True}, "push", "tag", "main", None, "rpm-x86_64", {"rpm": "full", "deb": "full"}, FULL),
     ("a tag push while the wave is open, the switch on", {"publish": True}, "push", "tag", "main", "quick", "rpm-x86_64", {"rpm": "quick", "deb": "quick"}, QUICK),
     ("a release of another tag (source-ref), the switch on", {"publish": True, "source-ref": "v1.2.0"}, "workflow_dispatch", "branch", "devel", None, "rpm-x86_64",
@@ -291,26 +291,23 @@ for what, inputs, event, rt, br, var, dvar, want_set, want in devel_cases:
 # the deb call tells its caller it built nothing while the switch is on, and passes the preflight's own word otherwise
 deb_on = docs["deb"].get(True) or docs["deb"].get("on")
 sk = deb_on["workflow_call"]["outputs"]["skipped"]["value"]
-for br, dvar, pre_skip, want in (("devel", "rpm-x86_64", "", "true"), ("devel", None, "", ""), ("devel", None, "true", "true"),
-                                 ("devel", "other", "", ""), ("main", "rpm-x86_64", "", "")):
+for br, dvar, pre_skip, want in (("devel", "rpm-x86_64", "", "true"), ("devel", None, "", "true"), ("devel", None, "true", "true"),
+                                 ("devel", "other", "", "true"), ("main", "rpm-x86_64", "", "")):
     got = text(ev(sk, {}, "push", "branch", branch=br, dvar=dvar, jobs=O(preflight=O(outputs=O(skip=pre_skip)))))
     assert got == want, f"build-deb.yml: skipped on a push to {br} with OMX_DEVEL_MATRIX={dvar!r} (preflight skip {pre_skip!r}) is {got!r}, want {want!r}"
-# the rpm call keeps its skipped output as it was: the x86_64 rpm still builds and stages
+# the rpm call tells its caller the same: a merge to devel built nothing, whatever the switch says
 rpm_on = docs["rpm"].get(True) or docs["rpm"].get("on")
-assert rpm_on["workflow_call"]["outputs"]["skipped"]["value"].replace(" ", "") == "${{jobs.preflight.outputs.skip}}", "build-rpm.yml: skipped changed"
-# SABOTAGE: the switch taken out of build-deb.yml's preflight `if:`, then out of build-rpm.yml's matrix: each arm goes red
+assert rpm_on["workflow_call"]["outputs"]["skipped"]["value"].replace(" ", "") == "${{(github.event_name=='push'&&github.ref=='refs/heads/devel')&&'true'||jobs.preflight.outputs.skip}}", "build-rpm.yml: skipped changed"
+# SABOTAGE: the merge-to-devel exclusion taken out of either preflight `if:`: a merge to devel builds again, each arm goes red
 import copy
 real_docs = docs
-for kind, label, mutate in (
-        ("deb", "the switch out of the deb preflight", lambda d: d["jobs"]["preflight"].__setitem__("if", "${{ inputs.enabled }}")),
-        ("rpm", "the switch out of the rpm matrix", lambda d: [st["with"].__setitem__("matrix", "${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && 'full' || inputs.matrix }}")
-                                                         for st in d["jobs"]["preflight"]["steps"] if "/actions/release-matrix@" in st.get("uses", "")])):
-    docs = dict(real_docs); docs[kind] = copy.deepcopy(real_docs[kind]); mutate(docs[kind])
-    got, log = run(kind, {}, "push", "branch", None, branch="devel", dvar="rpm-x86_64")
+for kind in ("deb", "rpm"):
+    docs = dict(real_docs); docs[kind] = copy.deepcopy(real_docs[kind]); docs[kind]["jobs"]["preflight"]["if"] = "${{ true }}"
+    got, log = run(kind, {}, "push", "branch", None, branch="devel", dvar=None)
     docs = real_docs
-    assert got is None or got.jobs != DEVEL_ON[kind], f"sabotage ({label}) went unseen: {got} {log}"
-print(f"ok   {n} runs rendered: OMX_DEVEL_MATRIX=rpm-x86_64 makes a merge to devel fc45 x86_64 and no deb job (skipped 'true'); unset, "
-      "another value, a tag, a staged run, a pull request and another branch are as before; sabotage of either arm is red")
+    assert got is not None and got.jobs != DEVEL_ON[kind], f"sabotage (the exclusion out of the {kind} preflight) went unseen: {got} {log}"
+print(f"ok   {n} runs rendered: a merge to devel runs no job in either workflow (skipped 'true'), whatever OMX_DEVEL_MATRIX says; "
+      "a tag, a staged run, a pull request and another branch are as before; sabotage of either preflight is red")
 
 # a staged QUICK run (the wave says quick, or the matrix input) never leaves the tested platforms (#233, #273): given a
 # caller whose releases hold no quick cell, its first job fails by name instead of staging another cell

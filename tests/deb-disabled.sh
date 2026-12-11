@@ -14,11 +14,10 @@ on = d.get(True) or d.get("on")
 decl = on["workflow_call"]["inputs"]
 assert decl.get("enabled", {}).get("type") == "boolean" and decl["enabled"].get("default") is True, "build-deb.yml: no boolean input `enabled` defaulting on"
 jobs = d["jobs"]
-# enabled, and the devel matrix switch (owner ruling 2026-11-26): a merge to devel while OMX_DEVEL_MATRIX is rpm-x86_64
-# runs no deb job either, by the same one gate (tests/release-matrix.sh renders it)
+# enabled, and a merge to devel (the devel channel is the cluster's, owner 2026-12-11) runs no job, by the same one gate (tests/release-matrix.sh renders it)
 assert re.sub(r"\s", "", str(jobs["preflight"].get("if", ""))) == \
-    "${{inputs.enabled&&!(github.event_name=='push'&&github.ref=='refs/heads/devel'&&vars.OMX_DEVEL_MATRIX=='rpm-x86_64')}}", \
-    "build-deb.yml: the preflight is not gated on inputs.enabled and the devel matrix switch"
+    "${{inputs.enabled&&!(github.event_name=='push'&&github.ref=='refs/heads/devel')}}", \
+    "build-deb.yml: the preflight is not gated on inputs.enabled and the merge to devel"
 def needs(j):
     n = jobs[j].get("needs", [])
     return [n] if isinstance(n, str) else n
