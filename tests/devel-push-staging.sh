@@ -158,8 +158,11 @@ for wf in sys.argv[1:]:
         pre_runs = truthy(ev(jobs["preflight"].get("if", "true"), c))
         on = run == "a push to devel"
         want_m = ("quick" if kind == "rpm" else "full") if on else ev(mtx["with"]["matrix"], ctx(run))
-        if m != want_m or pre_runs != (kind == "rpm" or not on):
-            fails.append(f"{wf}: {run} with OMX_DEVEL_MATRIX=rpm-x86_64: matrix={m!r} preflight runs={pre_runs}, want {want_m!r} {kind == 'rpm' or not on}")
+        # a merge to devel runs no job of either workflow: the devel channel is the cluster's (owner 2026-12-11)
+        if m != want_m or pre_runs != (not on):
+            fails.append(f"{wf}: {run} with OMX_DEVEL_MATRIX=rpm-x86_64: matrix={m!r} preflight runs={pre_runs}, want {want_m!r} {not on}")
+        if truthy(ev(jobs["preflight"].get("if", "true"), ctx(run))) != (not on):
+            fails.append(f"{wf}: {run}: the preflight runs={not on}, but a merge to devel runs nothing (tests/devel-never-pages.sh)")
         if on and kind == "rpm":
             for n, e in (("real build", build["with"]["real"]), ("publishes to staging", staging_pub["if"]), ("the publish job runs", jobs["publish"]["if"]),
                          ("the install check runs", jobs["verify"]["if"])):
@@ -193,6 +196,11 @@ for wf in sys.argv[1:]:
                                                "vars.OMX_DEVEL_CHANNEL": "devel/wave-a", "vars.OMX_DEVEL_BASE": "devel/wave-b"})
             p, got, gb = render(c)
             want = wants.get(run, "")
+            if run == "a push to devel":
+                # never reached (the preflight is skipped); were it, the level step refuses a staged run into a devel tree
+                if p.returncode == 0 or "pkg.0cs.lan" not in p.stdout + p.stderr:
+                    fails.append(f"{wf}: a staged run into devel/rolling is not refused naming pkg.0cs.lan ({p.stdout.strip()})")
+                continue
             if p.returncode != 0 or got != [want] or gb not in ([], [""]):
                 fails.append(f"{wf}: {run} with OMX_DEVEL_CHANNEL=devel/wave-a OMX_DEVEL_BASE=devel/wave-b: the level step exit "
                              f"{p.returncode}, devel={got} base={gb}, want exit 0 devel={want!r} and no base "
@@ -738,11 +746,11 @@ for kind in ("rpm", "deb"):
     assert "skip" in pre and "devel-version" in pre, f"{kind}: the preflight job lost skip or devel-version"
     for name, src in (("skipped", "skip"), ("devel-version", "devel-version")):
         val = str((outs.get(name) or {}).get("value", ""))
-        # build-deb.yml's skipped is 'true' too while the devel matrix switch keeps its preflight from running (owner ruling
-        # 2026-11-26, tests/release-matrix.sh renders it); past that prefix it is the preflight's own output
-        sw = "(github.event_name == 'push' && github.ref == 'refs/heads/devel' && vars.OMX_DEVEL_MATRIX == 'rpm-x86_64') && 'true' || "
-        if kind == "deb" and name == "skipped":
-            assert sw in val, f"build-deb.yml: workflow_call output skipped is {val!r}, without the devel matrix switch"
+        # skipped is 'true' for a merge to devel in both (no job runs there, owner 2026-12-11, tests/devel-never-pages.sh);
+        # past that prefix it is the preflight's own output
+        sw = "(github.event_name == 'push' && github.ref == 'refs/heads/devel') && 'true' || "
+        if name == "skipped":
+            assert sw in val, f"build-{kind}.yml: workflow_call output skipped is {val!r}, without the merge-to-devel prefix"
             val = val.replace(sw, "")
         m = re.fullmatch(r"\$\{\{\s*jobs\.preflight\.outputs\.([a-z-]+)\s*\}\}", val.strip())
         assert m and m.group(1) == src, f"build-{kind}.yml: workflow_call output {name} is {val!r}, not jobs.preflight.outputs.{src}"

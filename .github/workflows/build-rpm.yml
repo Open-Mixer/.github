@@ -215,7 +215,7 @@ on:
     outputs:
       skipped:
         description: "'true' when a merge to devel built and published nothing: its version is served and its change is exempt (release-preflight skip)"
-        value: ${{ jobs.preflight.outputs.skip }}
+        value: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/devel') && 'true' || jobs.preflight.outputs.skip }}
       devel-version:
         description: 'The version a merge to devel publishes, or would have published when skipped; empty for every other run'
         value: ${{ jobs.preflight.outputs.devel-version }}
@@ -239,6 +239,9 @@ jobs:
   # Fails a release before any build minutes are spent, and says what is missing.
   preflight:
     name: Check the release can publish
+    # a merge to devel runs nothing: the devel channel is the cluster's package repository (pkg.0cs.lan), built and
+    # published by our own hosts, never GitHub Pages (owner 2026-12-11, tests/devel-never-pages.sh)
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/devel') }}
     runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner }}
     timeout-minutes: 5
     outputs:
@@ -336,6 +339,11 @@ jobs:
             [ "$STAGED" = true ] && [[ $LEVEL == devel/* ]] || no "a candidate is a staged run into a wave's devel channel (staged true, channel-level devel/<wave>), not staged=$STAGED channel-level='$LEVEL'"
             echo "::notice::candidate: the real package of $CANDIDATE, published into $LEVEL with its build record (build once: its merge builds nothing)"
           fi
+          # the devel channel is the cluster's package repository, never GitHub Pages (owner 2026-12-11): a staged run
+          # PUBLISHES, so one into a devel tree is refused by name; a pull request into devel only reads
+          case $LEVEL in
+            devel/*) [ "$STAGED" != true ] || no "a staged run into $LEVEL is refused: the devel channel is the cluster's package repository (pkg.0cs.lan), built and published by our own hosts, and GitHub Pages carries no devel tree any more" ;;
+          esac
           case $LEVEL in
             '' | staging) echo 'devel=' >> "$GITHUB_OUTPUT"; exit 0 ;;
             devel/*) [[ ${LEVEL#devel/} =~ ^[a-z0-9-]+$ ]] || no "channel-level '$LEVEL' is not devel/<wave> with <wave> of [a-z0-9-]+" ;;
