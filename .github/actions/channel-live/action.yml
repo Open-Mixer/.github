@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: channel-live
+description: Wait until a package channel serves a version (its <level>/<kind>/cells.tsv names it)
+
+# The live wait of build-rpm.yml and build-deb.yml, read from the channel the install check installs from: by default the
+# cluster's package repository, pkg.0cs.lan, which our hosts write (owner 2026-12-11: GitHub Pages is retired for devel and
+# staging, and production is written by our hosts to pkg.0cs.lan). Plain HTTPS, no token. wait.sh reads
+# <url>/[<level>/]<kind>/cells.tsv until a row names one of the packages at the version, for up to `timeout` seconds, and
+# on timeout fails naming the file it read and what it holds for those packages.
+
+inputs:
+  url:
+    description: where the channel is served (https://pkg.0cs.lan)
+    required: true
+  level:
+    description: "the level the version is published into: '' for the channel root, staging, or devel/<wave>"
+    default: ''
+  kind:
+    description: "'rpm' or 'deb'"
+    required: true
+  packages:
+    description: the package names a cells.tsv row may carry, space separated (globs allowed)
+    required: true
+  version:
+    description: the version waited for (no leading v)
+    required: true
+  timeout:
+    description: seconds to wait
+    default: '1800'
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        LIVE_TIMEOUT: ${{ inputs.timeout }}
+      run: bash "$GITHUB_ACTION_PATH/wait.sh" "${{ inputs.url }}" "${{ inputs.level }}" "${{ inputs.kind }}" "${{ inputs.version }}" ${{ inputs.packages }}

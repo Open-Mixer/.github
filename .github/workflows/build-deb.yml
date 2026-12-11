@@ -117,12 +117,16 @@ on:
         description: 'Packages other repositories release in the same pass, space separated: a breakage of the channel they cause or suffer is reported, not red (channel-installability)'
       target-repo:
         type: string
-        default: 'Open-Mixer/open-mixer.github.io'
-        description: 'Pages repository whose deb/ tree receives the packages'
+        default: ''
+        description: 'The Pages repository a public publish pushes the packages into (ops#20). Empty, the default: no Pages route at all. GitHub Pages is retired for devel and staging, and production is written by our hosts to pkg.0cs.lan (owner 2026-12-11): nothing is signed, pushed or waited for on Pages, and the live wait and the install check read channel-url'
       base-url:
         type: string
         default: 'https://www.openmixer.org'
-        description: 'Where the target repository is served'
+        description: 'Where the channel dependencies of the build are read (openmixer-release is installed from there); with a target-repo, also where it is served, for the live wait and the install check'
+      channel-url:
+        type: string
+        default: 'https://pkg.0cs.lan'
+        description: 'With no target-repo: the channel our hosts write (pkg.0cs.lan), whose cells.tsv the live wait reads and from which the install check installs; read from our own runners (every Forgejo runner), never a GitHub-hosted one, which a public publish with a target-repo uses'
       arch-matrix:
         type: string
         default: '["amd64", "arm64"]'
@@ -320,8 +324,10 @@ jobs:
           # a catch-up builds only the cells the version of the tag lacks in the channel
           catch-up: ${{ inputs.catch-up }}
           names: ${{ steps.names.outputs.all }}
+          # catch-up reads the channel's cells.tsv: through the API of a Pages target, else over HTTPS from channel-url
           channel: ${{ inputs.target-repo }}
           token: ${{ secrets.PAGES_TOKEN }}
+          channel-url: ${{ inputs.channel-url }}
 
       # what is staged is never a release: a tag, source-ref or publish builds the release, against the real channel only;
       # a staged run publishes to the staging channel alone, the commit it runs on, of the calling repository
@@ -439,7 +445,9 @@ jobs:
       # refused: a merge never raises the version, the one raise is at publish (owner 2026-12-05). The public channel is
       # read with the run's own token (.github#289)
       - name: A pull request into devel that changes a published package is reported
-        if: (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel')
+        # read from a Pages target's tree; with none (Pages retired, owner 2026-12-11) no workflow publishes, and the hosts that
+        # write pkg.0cs.lan judge a served version when they publish it
+        if: (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel') && inputs.target-repo != ''
         uses: Open-Mixer/.github/.github/actions/devel-bump-check@openmixer-v1
         with:
           kind: deb
@@ -634,7 +642,7 @@ jobs:
     name: Release publish gate
     needs: [preflight, build]
     # the conditions of the publish stage live here, so that the job which signs and pushes can carry the tag condition alone
-    if: ${{ !cancelled() && inputs.stage != 'build' && needs.preflight.result == 'success' && needs.preflight.outputs.count != '0' && (needs.build.result == 'success' || (inputs.stage == 'publish' && needs.build.result == 'skipped')) && inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
+    if: ${{ inputs.target-repo != '' && !cancelled() && inputs.stage != 'build' && needs.preflight.result == 'success' && needs.preflight.outputs.count != '0' && (needs.build.result == 'success' || (inputs.stage == 'publish' && needs.build.result == 'skipped')) && inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -706,7 +714,7 @@ jobs:
     needs: [preflight, build]
     # the publish stage takes the packages a build stage of this run left; channel-installability inside the
     # publish action refuses a release that would leave a package of the channel uninstallable
-    if: ${{ !cancelled() && inputs.stage != 'build' && needs.preflight.result == 'success' && needs.preflight.outputs.count != '0' && needs.preflight.outputs.skip != 'true' && (needs.build.result == 'success' || (inputs.stage == 'publish' && needs.build.result == 'skipped')) && !(inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) }}
+    if: ${{ inputs.target-repo != '' && !cancelled() && inputs.stage != 'build' && needs.preflight.result == 'success' && needs.preflight.outputs.count != '0' && needs.preflight.outputs.skip != 'true' && (needs.build.result == 'success' || (inputs.stage == 'publish' && needs.build.result == 'skipped')) && !(inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) }}
     outputs:
       commit: ${{ steps.staged.outputs.commit }}
     runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner }}
@@ -880,22 +888,26 @@ jobs:
             gh release upload "$TAG" assets/*.deb --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
-  # Pages deploys the pushed commit on its own time, and five releases in a row make it slow. The wait is a job
-  # of its own so a slow deployment never fails the publish or holds back the GitHub release, whose assets come
-  # from the built files. It reads the Pages deployment status of the commit and fails, naming the deployment,
-  # after 30 minutes.
+  # The live wait: the channel the install check reads serves the version. GitHub Pages is retired for devel and staging and
+  # production is written by our hosts to pkg.0cs.lan (owner 2026-12-11): with no target-repo nothing here publishes, and
+  # the wait reads channel-url's cells.tsv (.github/actions/channel-live) until our hosts have published the version, on
+  # the caller's own runners, which reach it. With a target-repo (a public publish) it reads base-url, after the publish.
+  # A pull request and any other dry run publish nothing anywhere: no wait. Fails after 30 minutes, naming what is served.
   live:
-    name: Pages deployment
-    needs: [publish, publish-release]
-    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.publish-release.result == 'success') && (needs.publish.outputs.commit || needs.publish-release.outputs.commit) != '' }}
+    name: The channel serves the version
+    needs: [preflight, build, publish, publish-release]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.skip != 'true' && needs.build.result == 'success' && ((inputs.publish && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || inputs.staged) && (inputs.target-repo == '' || needs.publish.result == 'success' || needs.publish-release.result == 'success') && (!inputs.staged || needs.preflight.outputs.candidate-version != '') }}
     runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner }}
     timeout-minutes: 40
     steps:
-      - uses: Open-Mixer/.github/.github/actions/pages-live@openmixer-v1
+      - uses: Open-Mixer/.github/.github/actions/channel-live@openmixer-v1
         with:
-          channel: ${{ inputs.target-repo }}
-          commit: ${{ needs.publish.outputs.commit || needs.publish-release.outputs.commit }}
-          token: ${{ secrets.PAGES_TOKEN }}
+          url: ${{ inputs.target-repo == '' && inputs.channel-url || inputs.base-url }}
+          # a release into the channel root; a staged candidate into the devel channel it names, else staging
+          level: ${{ inputs.staged && (needs.preflight.outputs.devel-channel || 'staging') || '' }}
+          kind: deb
+          packages: ${{ needs.preflight.outputs.binary-names || inputs.package-name }}
+          version: ${{ inputs.staged && needs.preflight.outputs.candidate-version || inputs.source-ref || github.ref_name }}
 
   # The last proof: the version the tag names installs from the channel, in a Debian that holds nothing else.
   # Pages serves the push a little late, so the check retries before it calls the release broken. A staged run checks
@@ -903,7 +915,7 @@ jobs:
   verify:
     name: Install check (${{ matrix.suite }}, ${{ matrix.arch }})
     needs: [preflight, publish, publish-release, release, live]
-    if: ${{ !cancelled() && needs.preflight.outputs.skip != 'true' && (needs.publish.result == 'success' || needs.publish-release.result == 'success') && inputs.verify-install && ((inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel'))) }}
+    if: ${{ !cancelled() && needs.preflight.outputs.skip != 'true' && (needs.publish.result == 'success' || needs.publish-release.result == 'success' || (inputs.target-repo == '' && needs.live.result == 'success')) && inputs.verify-install && ((inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))) || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel'))) }}
     runs-on: ${{ matrix.arch == 'arm64' && (startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04-arm' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-24.04-arm' || inputs.arm-runner || 'ubuntu-24.04-arm') || startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 30
     container:
@@ -918,7 +930,7 @@ jobs:
         with:
           # a release unit's tag holds its members at the unit's versions (add-openmixer unit-pin.sh)
           unit: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT || '' }}
-          base-url: ${{ inputs.base-url }}
+          base-url: ${{ inputs.target-repo == '' && inputs.channel-url || inputs.base-url }}
           release-package: ${{ inputs.release-package }}
           # a release unit's tag or its unit dry run (OMX_RELEASE_UNIT, a true build cycle) reads the unit's staged copies
           staging: ${{ (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || ((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT != '') }}

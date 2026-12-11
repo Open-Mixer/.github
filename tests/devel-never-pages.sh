@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 # The devel channel is the cluster's package repository (pkg.0cs.lan, devel/rolling), never GitHub Pages (owner
-# 2026-12-11: the Pages devel channel is retired; public Pages, the testing and production channels, are untouched).
+# 2026-12-11: the Pages devel channel is retired; staging and the rest of the Pages route followed the same day, tests/pages-retired.sh).
 # Proves, for build-rpm.yml and build-deb.yml:
 #   - a merge to devel runs no job at all (the preflight is skipped, so nothing builds, publishes or waits for a Pages
 #     deployment) and the `skipped` output says so;

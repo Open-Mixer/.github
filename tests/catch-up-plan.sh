@@ -109,6 +109,18 @@ TSV=$t/bad.tsv refused "a run on a file that is not a cells.tsv" 'not a cells.ts
 refused "a run with no tag" 'needs the tag' deb '' plugin-qualify
 ok "refused by name: an unserved version, a missing package, a half-served cell, a tag with no version, no cells.tsv"
 
+# with no cells.tsv file and no Pages channel (retired, owner 2026-12-11): channel-url's <kind>/cells.tsv, read over HTTPS
+mkdir -p "$t/served/deb"; cp "$t/deb.tsv" "$t/served/deb/cells.tsv"; : > "$t/out"
+env -i PATH=/usr/bin:/bin KIND=deb MATRIX=quick RELEASES='["bookworm", "trixie"]' ARCHES='["amd64", "arm64"]' EVENT=workflow_dispatch \
+    REF_TYPE=branch SOURCE_REF=v0.20.4 CATCH_UP=true CHANNEL= TOKEN=x CHANNEL_URL="file://$t/served" NAMES=plugin-qualify GITHUB_OUTPUT="$t/out" \
+    bash "$matrix" > "$t/log" 2>&1 || { cat "$t/log"; fail "a catch-up from channel-url was refused"; }
+: > "$t/out"; TSV=$t/deb.tsv plan deb v0.20.4 plugin-qualify; cp "$t/out" "$t/want"
+env -i PATH=/usr/bin:/bin KIND=deb MATRIX=quick RELEASES='["bookworm", "trixie"]' ARCHES='["amd64", "arm64"]' EVENT=workflow_dispatch \
+    REF_TYPE=branch SOURCE_REF=v0.20.4 CATCH_UP=true CHANNEL= TOKEN=x CHANNEL_URL="file://$t/served" NAMES=plugin-qualify GITHUB_OUTPUT="$t/out2" \
+    bash "$matrix" > /dev/null 2>&1
+cmp -s "$t/want" "$t/out2" || fail "a catch-up from channel-url plans $(cat "$t/out2"), the cells.tsv file plans $(cat "$t/want")"
+ok "with no Pages channel, catch-up reads channel-url's cells.tsv and plans what the file plans"
+
 # without CATCH_UP nothing changes: the same deb run builds both quick cells
 env -i PATH=/usr/bin:/bin KIND=deb MATRIX=quick RELEASES='["bookworm", "trixie"]' ARCHES='["amd64", "arm64"]' EVENT=workflow_dispatch \
     SOURCE_REF=v0.20.4 CELLS_TSV="$t/deb.tsv" NAMES=plugin-qualify GITHUB_OUTPUT="$t/plain" bash "$matrix" > /dev/null
@@ -135,8 +147,9 @@ for kind in ("rpm", "deb"):
     # build-deb.yml's packages are the preflight's names step, debian/control's binaries or binary-names (#421)
     want = "${{ steps.names.outputs.all }}" if kind == "deb" else "${{ inputs.binary-names || inputs.package-name }}"
     assert m.get("names") == want, f"build-{kind}.yml does not name the packages to release-matrix"
-    assert m.get("channel") == "${{ inputs.target-repo }}" and m.get("token") == "${{ secrets.PAGES_TOKEN }}", \
-        f"build-{kind}.yml does not give release-matrix the channel to read cells.tsv from"
+    # a Pages target's cells.tsv through the API with PAGES_TOKEN, else channel-url's over HTTPS (Pages retired, 2026-12-11)
+    assert m.get("channel") == "${{ inputs.target-repo }}" and m.get("token") == "${{ secrets.PAGES_TOKEN }}" \
+        and m.get("channel-url") == "${{ inputs.channel-url }}", f"build-{kind}.yml does not give release-matrix the channel to read cells.tsv from"
     pf = [s for s in pre["steps"] if "release-preflight" in s.get("uses", "")][0]["with"]
     assert pf.get("catch-up") == "${{ inputs.catch-up }}", f"build-{kind}.yml does not hand catch-up to the preflight"
     assert "needs.preflight.outputs.count != '0'" in jobs["build"]["if"], f"build-{kind}.yml builds on an empty plan"

@@ -23,6 +23,8 @@
 #   CHANNEL     with CATCH_UP and no CELLS_TSV, the channel repository whose <kind>/cells.tsv is read, through the API
 #               rather than the Pages site, which lags a push
 #   TOKEN       a token that reads CHANNEL (PAGES_TOKEN)
+#   CHANNEL_URL with CATCH_UP and no CELLS_TSV nor CHANNEL: where the channel is served (https://pkg.0cs.lan, GitHub Pages
+#               retired, owner 2026-12-11); its <kind>/cells.tsv is read over HTTPS, no token
 #   NAMES       with CATCH_UP, the binary package names the release builds, space separated (globs allowed)
 #   EVERY_CELL  'true' (a merge to devel): the full set is every cell of full.txt of this kind, the caller's releases
 #               and architectures widened to it; the quick set is never widened
@@ -152,8 +154,14 @@ if [ "${CATCH_UP:-}" = true ]; then
     [ -n "$tag" ] || no "needs the tag of a served version (source-ref, or a run on the tag)"
     ver=${tag#v}
     [ "$ver" != "$tag" ] && [ -n "$ver" ] || no "'$tag' is not v<version>"
+    if [ -z "${CELLS_TSV:-}" ] && [ -z "${CHANNEL:-}" ] && [ -n "${CHANNEL_URL:-}" ]; then
+        CELLS_TSV=$(mktemp)
+        code=$(curl -sS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$CELLS_TSV" -w '%{http_code}' \
+            "${CHANNEL_URL%/}/$kind/cells.tsv") || no "could not read ${CHANNEL_URL%/}/$kind/cells.tsv"
+        case $code in 200|000) ;; *) no "${CHANNEL_URL%/}/$kind/cells.tsv answered HTTP $code" ;; esac
+    fi
     if [ -z "${CELLS_TSV:-}" ]; then
-        [ -n "${CHANNEL:-}" ] && [ -n "${TOKEN:-}" ] || no "no cells.tsv given, and no channel and token to read it from"
+        [ -n "${CHANNEL:-}" ] && [ -n "${TOKEN:-}" ] || no "no cells.tsv given, and no channel and token, nor channel-url, to read it from"
         CELLS_TSV=$(mktemp)
         code=$(curl -sS --retry 5 --retry-all-errors --retry-delay 3 --connect-timeout 20 -o "$CELLS_TSV" -w '%{http_code}' \
             -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github.raw" \

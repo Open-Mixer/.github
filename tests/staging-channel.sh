@@ -123,7 +123,10 @@ def check(path, kind):
     jobs = d["jobs"]
     assert "staged" not in jobs and "unstage" not in jobs, f"{path}: the staged-v jobs are still here"
     arches = '["x86_64", "aarch64"]' if kind == "rpm" else '["amd64", "arm64"]'
-    caller = dict(base, **{"arch-matrix": arches})
+    # the Pages route as a public publish takes it (target-repo set): GitHub Pages is retired for devel and staging by
+    # default (owner 2026-12-11, tests/pages-retired.sh), where no publish job runs at all
+    assert base.get("target-repo") == "", f"{path}: target-repo does not default to empty (Pages retired)"
+    caller = dict(base, **{"arch-matrix": arches, "target-repo": "Open-Mixer/open-mixer.github.io"})
     staged = dict(caller, staged=True)
     staging = dict(caller, staging=True)
     tag = dict(caller, publish=True)
@@ -163,6 +166,7 @@ def check(path, kind):
     assert "staged" not in rel["concurrency"]["group"] and rel["concurrency"]["group"].endswith("-live"), f"{path}: the release publishes outside the live group"
     pub = jobs["publish"]
     assert ev(pub.get("if", "true"), staged, needs=ok_build), f"{path}: publish skipped on a staged run"
+    assert not ev(pub.get("if", "true"), dict(staged, **{"target-repo": ""}), needs=ok_build), f"{path}: a staged run with no target-repo publishes"
     sst = [x for x in pub["steps"] if x.get("id") == "staged"][0]
     dst = [x for x in pub["steps"] if x.get("id") == "dry"][0]
     assert sst["with"]["sign"] == "true" and sst["with"]["staging"] == "true", f"{path}: the staged publish is not sign true, staging true"

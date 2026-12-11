@@ -11,8 +11,8 @@ inputs:
     description: whether the caller asked to publish
     required: true
   target:
-    description: the Pages repository that receives the packages
-    required: true
+    description: "the Pages repository that receives the packages; empty: no Pages route (retired, owner 2026-12-11), nothing is signed or pushed here"
+    default: ''
   tag:
     description: the tag being released when the run is not on that tag (a release of another repository); empty means the tag of the run
     default: ''
@@ -138,6 +138,13 @@ runs:
         fi
         if [ "$PUBLISH" != true ] || { [ "$REQUIRE_TAG" = true ] && [ "$REF_TYPE" != tag ]; }; then
           echo "::notice::dry run ($REF): the packages are built and an unsigned tree is assembled; nothing is signed or published"
+          exit 0
+        fi
+        # PAGES RETIRED (owner 2026-12-11): GitHub Pages serves neither devel nor staging, and production is written by our hosts
+        # to pkg.0cs.lan. With no target this run signs and pushes nothing: no Pages token, no Pages tree to read; the hosts
+        # that publish it judge a served version, and the live wait and the install check read pkg.0cs.lan (channel-live)
+        if [ -z "$TARGET" ]; then
+          echo "::notice::release of $TAG: no Pages target (retired for devel and staging; production is written by our hosts to pkg.0cs.lan): built here, published by our hosts, then waited for and installed from pkg.0cs.lan"
           exit 0
         fi
         echo "::notice::release of $TAG: sign and publish to $TARGET"
