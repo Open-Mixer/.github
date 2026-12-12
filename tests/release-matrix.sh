@@ -100,7 +100,8 @@ for kind, (path, rel_in, key) in WF.items():
                  "every-cell": "${{github.event_name=='push'&&github.ref=='refs/heads/devel'}}",
                  # a catch-up (tests/catch-up-plan.sh): the packages, and the channel whose cells.tsv it subtracts
                  "catch-up": "${{inputs.catch-up}}", "names": names_in,
-                 "channel": "${{inputs.target-repo}}", "token": "${{secrets.PAGES_TOKEN}}"}, f"{path}: release-matrix is given {w}"
+                 "channel": "${{inputs.target-repo}}", "token": "${{secrets.PAGES_TOKEN}}",
+                 "channel-url": "${{inputs.channel-url}}"}, f"{path}: release-matrix is given {w}"
     for o in ("set", "cells", "first-arch"):
         assert pre["outputs"][o].replace(" ", "") == "${{steps.matrix.outputs.%s}}" % o, f"{path}: the first job does not hand on {o}"
     for job in ("build", "verify"):

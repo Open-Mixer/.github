@@ -72,7 +72,7 @@ for wf in sys.argv[1:]:
                 "inputs.target-repo": "Open-Mixer/open-mixer.github.io", "github.run_id": "4242", "inputs.matrix": "", "inputs.stage": "all",
                 "inputs.bootstrap-only": False, "inputs.verify-install": True,
                 "needs.preflight.result": "success", "needs.preflight.outputs.count": "1", "needs.build.result": "success",
-                "needs.publish.result": "success", "needs.publish-release.result": "skipped",
+                "needs.publish.result": "success", "needs.publish-release.result": "skipped", "needs.live.result": "skipped",
                 "steps.devel.outputs.version": "1.2.0" if run != "a push to main" and run != "a push of a tag" else "",
                 "needs.preflight.outputs.skip": "false", "inputs.verify-install": True,
                 # the devel matrix switch unset: every run as before (owner ruling 2026-11-26; on, below)

@@ -79,7 +79,7 @@ arm failed ok
 grep -q '^POST .*/pages/builds' "$work/failed/api.log" || fail "failed: the build was not requested again"
 
 state "$work/no-token/live" "[]"
-(unset GH_TOKEN; arm no-token red "Pages has no deployment for $C")
+(unset GH_TOKEN GITHUB_TOKEN; arm no-token red "Pages has no deployment for $C")  # both names: a preflight job sets GITHUB_TOKEN too
 grep -q '::warning::no token' "$work/no-token/out.log" || fail "no-token: no warning"
 [ ! -e "$work/no-token/api.log" ] || fail "no-token: a build was requested without a token"
 # Pages built the commit but never recorded a deployment for it: the builds list is evidence (green, says so)
