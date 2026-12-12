@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+#
+# THE ONE DEVELOPMENT PACKAGE LIST (owner ruling 2026-12-08, Open-Mixer/.github#466): what every development
+# environment holds -- the devel hosts' boxes, the CI and verify images, the runners, the preflight cells and the release
+# matrix. It ships as the meta-package openmixer-devel, whose dependencies ARE this list: meta.py writes the spec's and
+# debian/control's dependency blocks from this file at build time (build.sh), so no consumer names a package, and
+# nobody copies a name out of here. Each layer is one sub-meta, openmixer-devel-<layer>; openmixer-devel requires all.
+# Host-only tools (tmux, toolbox, the desk's nginx, the session's gh login) stay in the devel role: they are a
+# host's, never an image's.
+#
+# An entry is a name both families use, or {rpm: <name>, deb: <name>} where they differ; `deb: null` (or `rpm: null`)
+# says the other family has no such package, and the entry is then absent from that family's meta. A name appears once
+# in the whole file (meta.py refuses a duplicate). A layer's `source` says where its packages come from: `distribution`
+# (Fedora, Debian), `openmixer` (our channels) or `freereac`; `meta.py served` refuses a name of a channel layer that
+# the channel's package index does not list.
+#
+# Read from the devel role (ops playbooks/roles/devel/defaults/main.yml devel_toolbox_tools + devel_channel_devel),
+# devel-host.yml, the omx-dev Containerfile and the verify worker image on 2026-12-08, as their UNION. Corrections the
+# read found, against the channels' indexes of that day:
+#   omx-clap-core-devel  no channel serves it; the package is omx-clap-devel (the role's box tasks skipped it silently)
+#   plugin-hostd-full    no channel serves it: left out until a channel does (its layer is the settle-box omission)
+#   reac-pw, libreac-devel  FreeREAC's repository, not ours: layer `reac`, which needs that repository (openmixer-ops#1014)
+layers:
+  toolchain:
+    summary: the distribution's tools every OpenMixer build and suite runs
+    source: distribution
+    packages:
+      - gcc
+      - {rpm: gcc-c++, deb: g++}
+      - make
+      - cmake
+      - meson
+      - ninja-build
+      - git
+      - {rpm: pkgconf-pkg-config, deb: pkgconf}
+      # Node at the stream openmixer's package.json `engines` names; Debian carries no such stream
+      - {rpm: nodejs26, deb: null}
+      - {rpm: nodejs26-bin, deb: null}
+      - {rpm: nodejs26-npm, deb: null}
+      - {rpm: nodejs26-npm-bin, deb: null}
+      - {rpm: nodejs26-devel, deb: null}
+      # node's ICU data: Intl.Segmenter segfaults without it (ops traps 2026-11-13)
+      - {rpm: nodejs26-full-i18n, deb: null}
+      - {rpm: pnpm, deb: null}
+      - {rpm: rpm-build, deb: null}
+      - {rpm: rpmdevtools, deb: null}
+      - {rpm: dnf5-plugins, deb: null}
+      - {rpm: python3-libdnf5, deb: null}
+      - python3
+      - {rpm: python3-pyyaml, deb: python3-yaml}
+      - python3-pytest
+      - python3-jsonschema
+      - jq
+      # diffutils, findutils, tar and util-linux are Essential on Debian: a dependency on one is lintian's error
+      - {rpm: diffutils, deb: null}
+      - {rpm: which, deb: null}
+      - {rpm: procps-ng, deb: procps}
+      - {rpm: findutils, deb: null}
+      - gawk
+      - {rpm: util-linux, deb: null}
+      - {rpm: ShellCheck, deb: shellcheck}
+      - rsync
+      - curl
+      - {rpm: tar, deb: null}
+      - {rpm: xz, deb: xz-utils}
+      - {rpm: zstd, deb: zstd}
+      - {rpm: gnupg2, deb: gnupg}
+      - doxygen
+      - chromium
+      # what the suites start or read: a PipeWire and a jackd of their own, LV2 plugins and lilv. The JACK headers are
+      # pipewire-jack's on Fedora: it obsoletes jack2's -devel
+      - pipewire
+      - {rpm: pipewire-utils, deb: pipewire-bin}
+      - {rpm: pipewire-devel, deb: libpipewire-0.3-dev}
+      - {rpm: jack-audio-connection-kit, deb: jackd2}
+      - {rpm: pipewire-jack-audio-connection-kit-devel, deb: libjack-jackd2-dev}
+      - {rpm: lv2, deb: lv2-dev}
+      - {rpm: lilv, deb: lilv-utils}
+      - {rpm: lilv-devel, deb: liblilv-dev}
+      - python3-lilv
+      - lsp-plugins-lv2
+      # the libraries' fuzz builds: libFuzzer and the sanitizers are clang's, coverage reads llvm-profdata and llvm-cov
+      - clang
+      - {rpm: compiler-rt, deb: libclang-rt-dev}
+      - llvm
+  channel:
+    summary: our libraries' development files and the tools the suites spawn, from the OpenMixer channels
+    source: openmixer
+    packages:
+      - {rpm: omx-contract-devel, deb: libomx-contract-dev}
+      - omx-contract-data
+      - {rpm: omx-clap-devel, deb: libomx-clap-dev}
+      - {rpm: omx-clap-lv2-devel, deb: libomx-clap-lv2-dev}
+      - omx-clap-host
+      - {rpm: omx-dsp-devel, deb: libomxdsp-dev}
+      - omx-dsp-contract
+      - {rpm: omx-plugins-devel, deb: omx-plugins-dev}
+      - omx-plugins-clap
+      - omx-plugins-lv2
+      - {rpm: omx-panel-store-devel, deb: libomx-panel-store-dev}
+      - {rpm: libomx-domain-devel, deb: libomx-domain-dev}
+      - {rpm: plugin-db-devel, deb: plugin-db-dev}
+      - {rpm: libplugin-qualification-db-devel, deb: libplugin-qualification-db-dev}
+      - {rpm: plugin-hostd-devel, deb: plugin-hostd-dev}
+      - {rpm: plugin-hostd-protocol-devel, deb: libplugin-hostd-protocol-dev}
+      - python3-plugin-hostd-client
+      - python3-plugin-hostd-protocol
+      - {rpm: mod-host-protocol-devel, deb: libmod-host-protocol-dev}
+      - {rpm: libsurface-devel, deb: libsurface-dev}
+      - {rpm: libsurface-diginet-devel, deb: libsurface-diginet-dev}
+      - {rpm: libsurface-mackie-devel, deb: libsurface-mackie-dev}
+      - plugin-hostd
+      - plugin-qualify
+      - mod-host
+  reac:
+    summary: the REAC wire libraries the surface and stagebox suites pin, from FreeREAC's repository
+    source: freereac
+    packages:
+      - reac-pw
+      - {rpm: libreac-devel, deb: libreac-dev}
