@@ -379,5 +379,45 @@ rm -rf "$ch/$kind/used"
 grep -qF "Open-Mixer/omx-x@abc1234" "$ch/staging/$kind/used/omx-lib/3.13.0.tsv" 2>/dev/null || fail "the wave's used/ lines did not go up with its bytes"
 ok "$kind: a used version is refused into staging quoting its use, NOT MEASURED refuses, an unused one is promoted with its used/ lines"
 
+# ---- THE LINE IS SEEDS, THE TARGET MUST RESOLVE (owner 2026-12-04 / 2026-12-09: omx-panel 0.18.0 was promoted by a hand list
+# without the omx-dsp-wasm >= 0.35.1 it Requires, and staging served an uninstallable set). wave-r holds omx-pan 0.18.0
+# (Requires omx-wasm >= 0.35.1) and omx-wasm 0.35.1; staging holds an omx-wasm 0.34.0 that does NOT satisfy it. The line
+# `omx-pan` alone moves omx-wasm too (the closure is printed) and staging then resolves. wave-s holds omx-pan2 (Requires
+# omx-wasm2 >= 1.0) and no omx-wasm2, staging holds omx-wasm2 0.5: its whole-wave promotion is RED, naming omx-pan2 and
+# omx-wasm2 >= 1.0, and the line is not pushed (the run is red before the push steps)
+mkreq() { # <name> <version> <out dir> <dependency name> <dependency version>
+    if [ "$kind" = rpm ]; then
+        local d=$work/rq-$1-$2
+        mkdir -p "$d" "$3"
+        printf '%s\n' "Name: $1" "Version: $2" 'Release: 1.fc45' 'Summary: t' 'License: MIT' 'BuildArch: noarch' "Requires: $4 >= $5" '%description' t '%files' > "$d/p.spec"
+        rpmbuild -bb --quiet --define "_topdir $d" "$d/p.spec" >/dev/null 2>&1 || fail "rpmbuild $1 $2"
+        find "$d/RPMS" -name '*.rpm' -exec cp {} "$3/" \;
+    else
+        local d=$work/rq-$1-$2
+        mkdir -p "$d/DEBIAN" "$d/usr/share/doc/$1" "$3/trixie"
+        printf '%s\n' "Package: $1" "Version: $2" 'Architecture: all' 'Maintainer: t <t@example.org>' "Depends: $4 (>= $5)" 'Description: t' > "$d/DEBIAN/control"
+        dpkg-deb --root-owner-group -b "$d" "$3/trixie/$1_$2_all.deb" >/dev/null
+    fi
+}
+if [ "$kind" = rpm ]; then pubs() { publish staging/rpm "$1" staging MATRIX_SET=quick; }; else pubs() { publish staging/deb "$1" LABEL=OpenMixer-Staging MATRIX_SET=quick; }; fi
+mk omx-wasm 0.34.0 "$work/st-r"; pubs "$work/st-r"
+mkreq omx-pan 0.18.0 "$work/wave-r" omx-wasm 0.35.1; mk omx-wasm 0.35.1 "$work/wave-r"
+pubw wave-r "$work/wave-r" MATRIX_SET=full
+mkreq omx-pan2 0.19.0 "$work/wave-s" omx-wasm2 1.0; pubw wave-s "$work/wave-s" MATRIX_SET=full
+mk omx-wasm2 0.5 "$work/st-s"; pubs "$work/st-s"
+(cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-r-s)
+PROMOTE_PACKAGES=omx-pan "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-r "$key" > "$work/r1.log" 2>&1 || { cat "$work/r1.log"; fail "the line omx-pan of wave-r was refused"; }
+grep -q "^promote-wave: the closure of the line is: omx-pan omx-wasm$" "$work/r1.log" || fail "the closure is not printed: $(cat "$work/r1.log")"
+for f in "$(at omx-pan 0.18.0)" "$(at omx-wasm 0.35.1)"; do
+    cmp -s "$ch/staging/$kind/$f" "$ch/devel/wave-r/$kind/$f" || fail "the closure of omx-pan did not move $f"
+done
+grep -q "staging/$kind resolves" "$work/r1.log" || fail "the resolved target is not said: $(cat "$work/r1.log")"
+(cd "$ch" && git add -A && git -c user.name=t -c user.email=t@example.org -c commit.gpgsign=false commit -qm wave-r-promoted)
+sums staging > "$work/staging.before"
+if "$actions/promote-wave/promote-wave.sh" "$kind" "$ch" wave-s "$key" > "$work/s.log" 2>&1; then cat "$work/s.log"; fail "wave-s, whose omx-pan2 needs omx-wasm2 >= 1.0 that staging lacks, was promoted green"; fi
+grep -q "unsatisfied: .*omx-pan2.* requires omx-wasm2 >= 1.0" "$work/s.log" || fail "the red does not name omx-pan2 and omx-wasm2 >= 1.0: $(cat "$work/s.log")"
+grep -q "does not resolve after the promotion" "$work/s.log" || fail "the red does not say staging does not resolve: $(cat "$work/s.log")"
+ok "$kind: a line is seeds (omx-pan brings the omx-wasm it needs, printed), and a target that does not resolve is red naming the package and the dependency"
+
 rm -rf "$work"
 echo "promote-wave $kind: all passed"
