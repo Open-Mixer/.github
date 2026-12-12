@@ -255,6 +255,14 @@ def scan(root):
     return bad
 
 
+def untagged_drop_production(root):
+    """the real drop-production.yml, its drop job's exact tag condition removed: a plant the gate must see red"""
+    text = open(os.path.join(root, ".github", "workflows", "drop-production.yml")).read()
+    line = "    if: ${{ " + TAG + " }}\n"
+    assert text.count(line) == 1, "drop-production.yml has not exactly one job under the tag condition"
+    return text.replace(line, "")
+
+
 # ---- the plants: every way of publishing the gate must see, and the shapes it must let through
 def plant(files, real=None):
     d = tempfile.mkdtemp()
@@ -427,6 +435,8 @@ def selftest(real):
         "the real langpacks fill in a dispatch job with no open-pr check": call("./.github/actions/langpacks", "          name: x\n          owner: x\n", job_if="${{ " + PR_OR_DISPATCH + " }}"),
         "the real langpacks fill in a job with no if": call("./.github/actions/langpacks", "          name: x\n          owner: x\n"),
         "the real langpacks fill in a job that is true on push": call("./.github/actions/langpacks", "          name: x\n          owner: x\n", job_if="${{ " + PR_JOB + " || github.event_name == 'push' }}"),
+        # the production drop pushes rpm/ and deb/ (owner ruling 2026-12-02): only its drop job, under the tag condition
+        "the real drop-production with its drop job's tag condition taken out": untagged_drop_production(real),
     }, "greens": {
         "the real langpacks fill in a same-repo pull request job": call("./.github/actions/langpacks", "          name: x\n          owner: x\n", job_if="${{ " + PR_JOB + " }}"),
         "the real langpacks fill in a dispatch job after the open-pr check": ("name: w\non:\n  workflow_dispatch: {}\njobs:\n  j:\n    runs-on: x\n    if: " + "${{ " + PR_OR_DISPATCH + " }}" + "\n    steps:\n" + chk + "      - uses: ./.github/actions/langpacks\n        with:\n          name: x\n          owner: x\n"),
@@ -434,6 +444,8 @@ def selftest(real):
         "the real publish-debs with no sign": call("./.github/actions/publish-debs", "          deb-dir: x\n"),
         "the real publish-rpms with sign true in a tag job": call("./.github/actions/publish-rpms", "          sign: 'true'\n          rpm-dir: x\n", job_if="${{ " + T + " }}"),
         "the real purge-staging from a dispatch job": call("./.github/actions/purge-staging", "          kind: rpm\n          sign: 'true'\n"),
+        # the action's production form signs a checkout and pushes nothing: its caller's push is what the tag gates
+        "the real purge-staging production drop from a dispatch job, sign true": call("./.github/actions/purge-staging", "          kind: deb\n          sign: 'true'\n          tree: production\n          drop: x@1\n"),
     }} if real else {"reds": {}, "greens": {}}
     ok = True
     for name, files in reds.items():
