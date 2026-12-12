@@ -11,6 +11,9 @@ name: jackd2 DEBs and RPMs
 # (packaging/jackd2/check.sh), and publishes the DEBs into deb/ and the RPMs into rpm/ of the Pages repository. Released by a tag, once per change: a published version is never rebuilt with new bytes.
 # packaging/jackd2/README.md says when it goes away.
 #
+# ONE TAG, ONE KIND: a published version is never rebuilt with new bytes, so a tag publishes one kind and both are
+# built and proven either way. A tag `jackd2-rpm-<version>-<release>` publishes the RPMs; any other `jackd2-*` tag (the
+# DEB's own, `jackd2-<Debian version>`) publishes the DEBs.
 # A push of a tag `jackd2-*` publishes; a run by hand is a dry run: it builds and assembles an unsigned tree as an
 # artifact and signs and pushes nothing (docs/release-operations.md, "Publish only by tagging").
 
@@ -216,7 +219,7 @@ jobs:
   publish:
     name: Sign and publish
     needs: [plan, build, proof]
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/tags/jackd2-rpm-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
@@ -283,7 +286,7 @@ jobs:
   publish-rpm:
     name: Sign and publish the RPMs
     needs: [plan-rpm, build-rpm, proof]
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && startsWith(github.ref, 'refs/tags/jackd2-rpm-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
