@@ -77,12 +77,22 @@ run 1 "forge: private without the topic is checked: red"     '' -- $T ANSWER='{"
 run 1 "forge: public with stays-private is still checked: red" '' -- $T ANSWER='{"private":false,"internal":false,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 1 "forge: internal is checked: red"                      '' -- $T ANSWER='{"private":false,"internal":true,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "forge: private that is no boolean: refused by name"   'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"private":"yes","topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+# A CONTRADICTORY ANSWER (GitHub sends visibility and the private boolean together): a visibility the boolean denies is
+# refused by name, never read either way; GitHub's own consistent shape reads as before
+run 0 "GitHub's full shape: private, private:true, stays-private: skip" "$skip" -- $T ANSWER='{"visibility":"private","private":true,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 1 "GitHub's full shape: public, private:false is checked: red" '' -- $T ANSWER='{"visibility":"public","private":false,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 2 "contradiction: visibility public, private:true: refused" 'REFUSED.*contradicts' -- $T ANSWER='{"visibility":"public","private":true,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 2 "contradiction: visibility private, private:false: refused" 'REFUSED.*contradicts' -- $T ANSWER='{"visibility":"private","private":false,"topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
+run 2 "contradiction: visibility private, private not a boolean: refused" 'REFUSED.*contradicts' -- $T ANSWER='{"visibility":"private","private":"yes","topics":["stays-private"]}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "topics not a list: refused by name"                   'REFUSED.*Open-Mixer/fixture' -- $T ANSWER='{"visibility":"private","topics":null}' -- "${R[@]}" --msg-file "$tmp/bad"
 run 2 "no --repo and no CI repository: refused by name"      'REFUSED.*--repo' -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad"
 run 2 "--repo without a value: refused by name"              'REFUSED.*--repo' -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad" --repo
 run 2 "--repo that is not owner/repo: refused by name"       'REFUSED.*owner/repo' -- $T ANSWER="$STAYS" -- --repo fixture --msg-file "$tmp/bad"
 run 0 "--repo after the file is read (the old check ignored it there)" "$skip" -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad" "${R[@]}"
 run 0 "in CI the target is GITHUB_REPOSITORY"                "$skip" -- $T ANSWER="$STAYS" GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer/fixture -- --msg-file "$tmp/bad"
+run 0 "Forgejo dev name of a stays-private repo is exempt (judged as Open-Mixer/fixture)" "$skip" -- $T ANSWER="$STAYS" -- --repo Open-Mixer-dev/fixture --msg-file "$tmp/bad"
+run 0 "a GitHub-shaped file root (the host cache) maps Open-Mixer-dev/fixture too" "$skip" -- $T ANSWER="$STAYS" GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer-dev/fixture -- --msg-file "$tmp/bad"
+run 1 "Forgejo dev name of a private repo without the topic is still checked" '' -- $T ANSWER="$PRIV" -- --repo Open-Mixer-dev/fixture --msg-file "$tmp/bad"
 run 2 "in CI too, a failing lookup is refused"               'REFUSED' -- $T ANSWER=ABSENT GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer/fixture -- --msg-file "$tmp/bad"
 
 # SEVERAL MESSAGES, ONE LOOKUP: a push hands every message it sends to one run, and the run asks GitHub once, however
@@ -129,6 +139,27 @@ many 2 1 "eight messages, the lookup fails: ONE lookup, refused by name" FAIL 'R
 many 2 1 "an unreadable file among several: refused (2), the others still judged" "$PUB" "^$tmp/m1: private-refs-check: the commit message points into no" -- --msg-file "$tmp/m1" --msg-file "$tmp/no-such" --msg-file "$tmp/m2"
 if grep -q "^$tmp/no-such: private-refs-check: cannot read" <<<"$OUT"; then echo "ok the unreadable file is named"; else echo "FAIL the unreadable file is not named"; fails=1; fi
 many 2 0 "a stray argument after a file is refused, never ignored" "$PUB" 'usage' -- --msg-file "$tmp/m1" "$tmp/m2"
+# A LIVE FORGE (a run on a Forgejo runner: GITHUB_API_URL is the forge's http(s) API, GITHUB_REPOSITORY its
+# Open-Mixer-dev name, the token the job's own, which reads no other private repository): asked under the run's own name,
+# never the mapped Open-Mixer one, and its answer has no visibility field, a boolean private, and its topics
+fskip='Open-Mixer-dev/fixture is private and carries the topic stays-private: the public-repo check does not apply'
+forge() { # <expected exit> <name> <answer> <output must match, or ''> -- <env...> -- <args...>
+  local want=$1 name=$2 pat=$4 out rc=0 path envs=(); printf '%s\n' "$3" > "$tmp/answer"; shift 5; : > "$tmp/gets"
+  while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  out=$(env -u GITHUB_ACTIONS -u GITHUB_REPOSITORY -u GITHUB_TOKEN PATH="$NOGH" GITHUB_API_URL="$HTTPAPI/api/v1" GH_TOKEN=fixture-token \
+    "${envs[@]+"${envs[@]}"}" bash "$chk" "$@" --msg-file "$tmp/bad" 2>&1) || rc=$?
+  path=$(cat "$tmp/gets")
+  if [ "$rc" != "$want" ] || [ "$path" != /api/v1/repos/Open-Mixer-dev/fixture ]; then
+    echo "FAIL $name: exit $rc asking [$path], wanted $want asking /api/v1/repos/Open-Mixer-dev/fixture"; printf '%s\n' "$out" | sed 's/^/  /'; fails=1; return; fi
+  if [ -n "$pat" ] && ! grep -qE "$pat" <<<"$out"; then echo "FAIL $name: no line matching [$pat]"; printf '%s\n' "$out" | sed 's/^/  /'; fails=1; return; fi
+  echo "ok $name (exit $rc, asked its own name)"
+}
+FCI=(GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer-dev/fixture)
+forge 0 "live forge: private + stays-private is skipped"    '{"private":true,"internal":false,"mirror":false,"topics":["audio","stays-private"]}' "$fskip" -- "${FCI[@]}" --
+forge 1 "live forge: private without the topic is checked"  '{"private":true,"internal":false,"mirror":false,"topics":["audio"]}' '' -- "${FCI[@]}" --
+forge 1 "live forge: public with stays-private is checked"  '{"private":false,"internal":false,"mirror":false,"topics":["stays-private"]}' '' -- "${FCI[@]}" --
+forge 1 "live forge: public with no topics is checked"      '{"private":false,"internal":false,"mirror":false,"topics":[]}' '' -- "${FCI[@]}" --
+forge 0 "live forge, --repo Open-Mixer-dev/fixture: own name, skipped" '{"private":true,"internal":false,"topics":["stays-private"]}' "$fskip" -- -- --repo Open-Mixer-dev/fixture
 kill "$api_pid" 2>/dev/null; trap 'rm -rf "$tmp"' EXIT
 
 # the tree mode and the commit range mode; with no --repo and no CI repository the target is the tree's origin

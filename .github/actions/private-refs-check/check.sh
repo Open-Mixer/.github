@@ -34,7 +34,8 @@
 # repository. Any other answer, public, internal or private, with the topic or without it: checked, since a topic never
 # exempts a public repository. No token, an unknown visibility, topics that are not a list, an answer that is not that
 # JSON, or a lookup that fails: REFUSED, exit 2, never a silent skip. A Forgejo answer (a run on a Forgejo runner, its API in
-# GITHUB_API_URL) has no visibility field but a boolean `private` (and `internal`): read as the same three words. The target is --repo OWNER/REPO (any position),
+# GITHUB_API_URL) has no visibility field but a boolean `private` (and `internal`): read as the same three words, with its
+# topics as GitHub's; an answer whose visibility and `private` disagree is REFUSED. The target is --repo OWNER/REPO (any position),
 # else GITHUB_REPOSITORY, else, for the tree, range and --applies modes, the GitHub origin of the repository read.
 # Outside CI, with no GITHUB_API_URL given, a HOST CACHE entry answers the lookup instead (no token, no REST call):
 # <PRIVATE_REFS_META, default ~/.cache/omx/repo-meta>/repos/OWNER/REPO in the lookup's own JSON shape, younger than
@@ -217,9 +218,11 @@ except ValueError:
     no("GitHub answered no JSON (%r)" % raw[:80])
 if not isinstance(d, dict):
     no("GitHub answered no object")
-v, t = d.get("visibility"), d.get("topics")
-if v is None and isinstance(d.get("private"), bool):  # Forgejo (a run on a Forgejo runner): booleans, no visibility field
-    v = "private" if d["private"] else ("internal" if d.get("internal") is True else "public")
+v, t, p = d.get("visibility"), d.get("topics"), d.get("private")
+if v is None and isinstance(p, bool):  # Forgejo (a run on a Forgejo runner): booleans, no visibility field
+    v = "private" if p else ("internal" if d.get("internal") is True else "public")
+elif "private" in d and (not isinstance(p, bool) or (v == "public" and p) or (v == "private" and not p)):
+    no("the answer contradicts itself (visibility %r, private %r)" % (v, p))  # CONTRADICTION-MARK
 if v not in ("public", "internal", "private"):
     no("GitHub gave no known visibility (%r)" % (v,))
 if not isinstance(t, list) or not all(isinstance(x, str) for x in t):
@@ -237,6 +240,14 @@ applies() { # <dir to read the origin of, or ''>: returns when the check runs; p
   fi
   [ -n "$repo" ] || refuse "no target repository: pass --repo OWNER/REPO (in CI, GITHUB_REPOSITORY)${dir:+, or read a repository whose origin is on GitHub}; only a private repository with the topic stays-private is skipped, and which this is cannot be read"
   [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "the target '$repo' is not owner/repo"
+  # THE FORGEJO DEV MIRROR: Open-Mixer-dev/<r> is the Forgejo copy of Open-Mixer/<r>. GitHub and the host cache know only
+  # Open-Mixer/<r>, so there the target is judged as Open-Mixer/<r>. A LIVE FORGE (GITHUB_API_URL an http(s) API that is
+  # not GitHub's: a run on a Forgejo runner) is asked under the run's own name: its job token reads only its own
+  # repository (another private repository answers 404, so the mapped name was refused there), and the forge carries
+  # GitHub's topics on both copies (the platform's mirror sync copies them on every run)
+  case "${GITHUB_API_URL:-https://api.github.com}" in
+    https://api.github.com|https://api.github.com/|file:*) repo=${repo/#Open-Mixer-dev\//Open-Mixer\/} ;;  # FORGEJO-MAP-MARK
+  esac
   # THE HOST CACHE (2026-12-04: with the shared REST quota at 0 this lookup refused every commit and push of every
   # session): outside CI, with no GITHUB_API_URL of the caller's, a host entry <PRIVATE_REFS_META, default
   # ~/.cache/omx/repo-meta>/repos/OWNER/REPO, written by its one writer (the devel hosts' githooks/repo-meta.sh, through
