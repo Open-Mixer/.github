@@ -1,17 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
-# samplv1 1.5.1, with the scheduler teardown fix that rncbc/samplv1 merged after it (#50, merge commit 14e64f7).
-# Fedora ships 0.9.91 (Fedora 44) and 1.4.2 (Fedora 45), neither with it. Without the fix, freeing an instance while
-# the shared scheduler thread still runs one of its schedulers aborts the host. The packages keep Fedora's names,
-# samplv1 and lv2-samplv1, and the Release sorts above Fedora's and above a stock 1.5.1-1, so dnf upgrades them in
-# place. Drop the patch at the first upstream release that contains 14e64f7.
+# samplv1 1.5.2, which contains the scheduler teardown fix we sent (rncbc/samplv1#50, merge commit 14e64f7), so no
+# patch carries it any more. Fedora ships 0.9.91 (Fedora 44) and 1.4.2 (Fedora 45), neither with it. The packages keep
+# Fedora's names, samplv1 and lv2-samplv1, and the Release sorts above Fedora's and above a stock 1.5.2-1, so dnf
+# upgrades them in place.
 
 %global namespace org.rncbc
-# the commit of upstream's v1.5.1 tag, as .github/pins.txt pins it
-%global commit0 3a18dd469221d141830f08fdb6b907017d7ff974
+# the commit of upstream's v1.5.2 tag, as .github/pins.txt pins it
+%global commit0 5a8152de26bf19acc4e45d42a69d97b3a2c300f9
 
 Name: samplv1
-Version: 1.5.1
+Version: 1.5.2
 Release: 1.omx%{?dist}
 Summary: A polyphonic sampler synthesizer with stereo fx
 License: GPL-2.0-or-later
@@ -19,8 +18,6 @@ URL: https://%{name}.sourceforge.io/
 Source0: https://github.com/rncbc/%{name}/archive/refs/tags/v%{version}/%{name}-%{version}.tar.gz
 # Fedora's: keep the binaries unstripped so debuginfo is made
 Patch0: %{name}-nostrip.patch
-# rncbc/samplv1#50, merged upstream as 14e64f749666c3ec162a731a9174e0f2edc9c56c
-Patch1: %{name}-14e64f7-sched-teardown.patch
 
 BuildRequires: cmake
 BuildRequires: gcc-c++
@@ -55,7 +52,7 @@ An LV2 plugin of %{name}.
 %autosetup -p1
 
 %build
-# 1.5.1 looks for libjack.so in pkg-config's libdir; pipewire-jack keeps it in its -L directory
+# 1.5.x looks for libjack.so in pkg-config's libdir; pipewire-jack keeps it in its -L directory
 jack_lib=$(find $(pkg-config --libs-only-L jack | sed 's/-L//g') %{_libdir} -maxdepth 1 -name libjack.so | head -n 1)
 %cmake -DJACK_LIBRARY="$jack_lib"
 %cmake_build
@@ -86,5 +83,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/%{namespace}.%
 %{_libdir}/lv2/%{name}.lv2/
 
 %changelog
+* Mon Dec 07 2026 Pau Aliagas <linuxnow@gmail.com> - 1.5.2-1.omx
+- 1.5.2, which contains the scheduler teardown fix (14e64f7); the patch is dropped
+
 * Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 1.5.1-1.omx
 - 1.5.1, with the scheduler teardown fix merged upstream as 14e64f7
