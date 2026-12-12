@@ -63,6 +63,7 @@ jobs:
       - run: tests/release-unit-pin.sh
       - run: tests/single-key.sh
       - run: tests/install-clean-retry.sh
+      - run: tests/api-get-rate-limit.sh
       - run: tests/quick-unbuilt-pass.sh
       - run: tests/reusable-workflows.sh
       - run: tests/runner-selection.sh
