@@ -237,6 +237,9 @@ applies() { # <dir to read the origin of, or ''>: returns when the check runs; p
   fi
   [ -n "$repo" ] || refuse "no target repository: pass --repo OWNER/REPO (in CI, GITHUB_REPOSITORY)${dir:+, or read a repository whose origin is on GitHub}; only a private repository with the topic stays-private is skipped, and which this is cannot be read"
   [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || refuse "the target '$repo' is not owner/repo"
+  # THE FORGEJO DEV MIRROR: Open-Mixer-dev/<r> is the Forgejo copy of Open-Mixer/<r> and carries none of its topics, so
+  # the stays-private exemption was missed there; the target is judged as Open-Mixer/<r>, here, for every caller
+  repo=${repo/#Open-Mixer-dev\//Open-Mixer\/}  # FORGEJO-MAP-MARK
   # THE HOST CACHE (2026-12-04: with the shared REST quota at 0 this lookup refused every commit and push of every
   # session): outside CI, with no GITHUB_API_URL of the caller's, a host entry <PRIVATE_REFS_META, default
   # ~/.cache/omx/repo-meta>/repos/OWNER/REPO, written by its one writer (the devel hosts' githooks/repo-meta.sh, through

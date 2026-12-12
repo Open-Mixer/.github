@@ -83,6 +83,9 @@ run 2 "--repo without a value: refused by name"              'REFUSED.*--repo' -
 run 2 "--repo that is not owner/repo: refused by name"       'REFUSED.*owner/repo' -- $T ANSWER="$STAYS" -- --repo fixture --msg-file "$tmp/bad"
 run 0 "--repo after the file is read (the old check ignored it there)" "$skip" -- $T ANSWER="$STAYS" -- --msg-file "$tmp/bad" "${R[@]}"
 run 0 "in CI the target is GITHUB_REPOSITORY"                "$skip" -- $T ANSWER="$STAYS" GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer/fixture -- --msg-file "$tmp/bad"
+run 0 "Forgejo dev name of a stays-private repo is exempt (judged as Open-Mixer/fixture)" "$skip" -- $T ANSWER="$STAYS" -- --repo Open-Mixer-dev/fixture --msg-file "$tmp/bad"
+run 0 "in Forgejo CI the target Open-Mixer-dev/fixture is mapped" "$skip" -- $T ANSWER="$STAYS" GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer-dev/fixture -- --msg-file "$tmp/bad"
+run 1 "Forgejo dev name of a private repo without the topic is still checked" '' -- $T ANSWER="$PRIV" -- --repo Open-Mixer-dev/fixture --msg-file "$tmp/bad"
 run 2 "in CI too, a failing lookup is refused"               'REFUSED' -- $T ANSWER=ABSENT GITHUB_ACTIONS=true GITHUB_REPOSITORY=Open-Mixer/fixture -- --msg-file "$tmp/bad"
 
 # SEVERAL MESSAGES, ONE LOOKUP: a push hands every message it sends to one run, and the run asks GitHub once, however
