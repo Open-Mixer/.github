@@ -1,15 +1,32 @@
-juced: update only a parameter that is still alive
+From 20e74dc0463fe0e73dd7cc2e195974b9fda46e18 Mon Sep 17 00:00:00 2001
+From: Pau Aliagas <linuxnow@gmail.com>
+Date: Wed, 11 Nov 2026 13:59:37 +0100
+Subject: [PATCH] juced: update only a parameter that is still alive
 
-The process-wide AudioParameterThread queues raw AudioParameter pointers and
-calls triggerAsyncUpdate() on each. A plugin freed with changes still queued
-had its parameters updated after they were gone, which damaged the heap and
-aborted in the next free (DrumSynth). Every parameter now registers in a set
-of live parameters, leaves it before it is destroyed, and the thread updates
-only one still in the set, both under one lock.
-https://github.com/Open-Mixer/plugin-qualify/issues/15
+AudioParameterThread keeps raw AudioParameter pointers in its queue and calls
+triggerAsyncUpdate() on each. When a plugin is freed with changes still
+queued, the thread then updates parameters that no longer exist, which
+corrupts the heap; DrumSynth crashes, even when it is only loaded and freed
+again without processing any audio.
+
+Every parameter now registers in a set of live parameters and leaves it
+before it is destroyed, and the thread only updates a parameter still in the
+set, both under one lock.
+
+Checked by loading and freeing DrumSynth 30 times in one process: 10 of 10
+runs crashed before this change, 0 of 10 after; the same with audio running
+between load and free.
+
+Carried by Open-Mixer packaging on the upstream pin of .github/pins.txt, until
+DISTRHO/DISTRHO-Ports#142 (this commit) is merged and a pin includes it: then
+drop this patch and its Patch0 line.
+https://github.com/DISTRHO/DISTRHO-Ports/pull/142
+---
+ .../source/base/jucetice_AudioParameter.cpp   | 29 ++++++++++++++++++-
+ 1 file changed, 28 insertions(+), 1 deletion(-)
 
 diff --git a/libs/juced/source/base/jucetice_AudioParameter.cpp b/libs/juced/source/base/jucetice_AudioParameter.cpp
-index a91667a..e30eea5 100644
+index a91667a6..e30eea54 100755
 --- a/libs/juced/source/base/jucetice_AudioParameter.cpp
 +++ b/libs/juced/source/base/jucetice_AudioParameter.cpp
 @@ -31,6 +31,22 @@ BEGIN_JUCE_NAMESPACE
@@ -66,3 +83,6 @@ index a91667a..e30eea5 100644
          }
  
          currentWaitTime = 1000 / changeChecksPerSecond
+-- 
+2.56.0
+
