@@ -193,14 +193,16 @@ def _restamp_file(path):
     return touched
 
 
-def restamp(changes):
-    d = os.path.dirname(os.path.abspath(changes))
-    text = open(changes, encoding='utf-8').read()
-    for name in sorted(set(re.findall(r'(\S+\.buildinfo)\s*$', text, re.M))):
-        b = os.path.join(d, name)
-        if os.path.exists(b):
-            print(f'restamped {name}: {len(_restamp_file(b))} file(s)')
-    print(f'restamped {os.path.basename(changes)}: {len(_restamp_file(changes))} file(s)')
+def restamp(paths):
+    """each of <paths> is one .changes: a parent directory holds one per architecture built there"""
+    for changes in paths:
+        d = os.path.dirname(os.path.abspath(changes))
+        text = open(changes, encoding='utf-8').read()
+        for name in sorted(set(re.findall(r'(\S+\.buildinfo)\s*$', text, re.M))):
+            b = os.path.join(d, name)
+            if os.path.exists(b):
+                print(f'restamped {name}: {len(_restamp_file(b))} file(s)')
+        print(f'restamped {os.path.basename(changes)}: {len(_restamp_file(changes))} file(s)')
     return 0
 
 
@@ -224,8 +226,8 @@ if __name__ == '__main__':
         sys.exit(0)
     if len(sys.argv) >= 3 and sys.argv[1] == 'apply-deb':
         sys.exit(apply_deb(sys.argv[2:]))
-    if len(sys.argv) == 3 and sys.argv[1] == 'restamp':
-        sys.exit(restamp(sys.argv[2]))
+    if len(sys.argv) >= 3 and sys.argv[1] == 'restamp':
+        sys.exit(restamp(sys.argv[2:]))
     if len(sys.argv) >= 3 and sys.argv[1] == 'check':
         sys.exit(check(sys.argv[2:]))
     print('usage: floors-deb.py apply-deb <deb>... | restamp <changes> | apply <debian/control> | check <deb>...',

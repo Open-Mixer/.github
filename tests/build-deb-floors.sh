@@ -154,6 +154,28 @@ for name in ('demo_1.0_all.changes', 'demo_1.0_all.buildinfo'):
             assert p[0] == hashlib.new(algos[field], b).hexdigest() and p[1] == str(len(b)), (name, l)
 X
     echo "ok   restamp: every sum the .changes and the .buildinfo list is the repacked file's; a package with no floor is not repacked"
+
+    # a build of the second architecture finds the first one's .changes in the same parent directory (omx2, 2026-12-13:
+    # plugin-hostd-protocol v0.22.7 and v0.23.0 lost every deb): the build's own step must hand EVERY .changes to restamp
+    # and to lintian as separate arguments, never one newline-joined string. The block is build-deb.sh's own lines.
+    B=$here/.github/actions/build-deb/build-deb.sh
+    blk() { sed -n '/^# CHANGES-BEGIN$/,/^# CHANGES-END$/p' "$1"; }
+    [ -n "$(blk "$B")" ] || fail "build-deb.sh has no CHANGES-BEGIN..CHANGES-END block"
+    two=$work/two; mkdir -p "$two/b" "$two/bin"; cd "$two/b"
+    for a in amd64 arm64; do
+        cp "$work/out2/demo_1.0_all.changes" "$two/demo_1.0_$a.changes"
+    done
+    printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/lintian.args"\n' "$two" > "$two/bin/lintian"; chmod +x "$two/bin/lintian"
+    run_block() { ( cd "$two/b"; here=$here/.github/actions/build-deb name=demo lint=1 tag=x real= PATH="$two/bin:$PATH" bash -euo pipefail -c "suppress=(); $(blk "$1")" ); }
+    run_block "$B" > "$work/out" 2>&1 || fail "the changes block failed on two .changes: $(cat "$work/out")"
+    [ "$(grep -c 'restamped demo_1.0_.*changes' "$work/out")" = 2 ] || fail "restamp did not name both .changes: $(cat "$work/out")"
+    [ "$(wc -l < "$two/lintian.args")" -ge 2 ] && grep -q 'amd64.changes' "$two/lintian.args" && grep -q 'arm64.changes' "$two/lintian.args" \
+        || fail "lintian was not given both .changes as arguments: $(cat "$two/lintian.args")"
+    cd "$work"
+    sed -e 's/^mapfile -t changes < <(ls .*$/changes=$(ls ..\/"${name}"_*.changes)/' -e 's/"${changes\[@\]}"/"$changes"/g' "$B" > "$work/sab-changes.sh"
+    ! cmp -s "$B" "$work/sab-changes.sh" || fail "the one-string sabotage did not apply"
+    ! run_block "$work/sab-changes.sh" > "$work/out" 2>&1 || fail "sabotage: the one-string form passed two .changes (the arm above would be decoration)"
+    echo "ok   build-deb: both architectures' .changes are restamped and linted as separate arguments; the one-string form goes red"
 else
     echo "skip apply-deb arm: no dpkg-deb here (CI runs it)"
 fi
