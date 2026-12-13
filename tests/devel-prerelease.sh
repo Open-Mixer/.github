@@ -117,8 +117,8 @@ mkdir -p "$work/etc/yum.repos.d" "$work/etc/apt/sources.list.d" "$work/etc/apt/p
 reset
 [ -z "$(KEYS_DIR=$work/keys bash "$deps/deps-set.sh" find v0.40.0)" ] || fail "find named a set that does not exist"
 mkset() { # <files dir>
-  reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d"; touch "$d/.draft"; cp "$1"/*.rpm "$d/"
-  (cd "$d" && sha256sum -- *.rpm > SHA256SUMS)
+  reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d"; touch "$d/.draft"
+  (cd "$1" && sha256sum -- *.rpm > "$d/SHA256SUMS" && tar -cf "$d/deps.tar" -- *.rpm)
 }
 mkset "$work/r40"
 [ "$(bash "$deps/deps-set.sh" find v0.40.0)" = devel/v0.40.0-deps ] || fail "find did not name the set"
@@ -127,7 +127,7 @@ grep -q 'priority=1' "$work/etc/yum.repos.d/omx-deps.repo" || fail "the set's re
 ok "deps-set: no set finds nothing (base-url as before); a good set is configured as the first repository"
 
 rm -f "$work/etc/yum.repos.d/omx-deps.repo"
-mkset "$work/r40"; f=$(ls "$GHSTATE"/devel%v0.40.0-deps/*.rpm); printf 'x' >> "$f"
+cp -r "$work/r40" "$work/r40t"; printf 'x' >> "$(ls "$work"/r40t/*.rpm)"; mkset "$work/r40t"; (cd "$work/r40" && sha256sum -- *.rpm > "$GHSTATE/devel%v0.40.0-deps/SHA256SUMS")
 ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a tampered dependency was configured"
 grep -q 'SHA256SUMS' "$work/msg" && [ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "a tampered file was not refused by name, or something was configured: $(cat "$work/msg")"
 ok "deps-set: a file that does not match SHA256SUMS (tampered) is REFUSED, nothing configured (SUMS-MARK)"
@@ -178,8 +178,8 @@ reset; ATTACH=$work/sab at rpm "$work/r40u" v0.40.0 && [ -n "$(asset_list v0.40.
 sab WHOLE-MARK "$act/attach.sh" 's/exit 0; }  # WHOLE-MARK/:; }  # WHOLE-MARK/'
 reset; ATTACH=$work/sab at rpm "$work/r40" v0.40.0 || true; [ ! -e "$GHSTATE/devel%v0.40.0/.draft" ] || fail "SABOTAGE WHOLE-MARK: still a draft"
 sab SUMS-MARK "$deps/deps-set.sh" 's/END { exit !(found \&\& ok) }/END { exit 0 }/'
-debset() { reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d"; printf 'Package: omx-t\n' > "$d/omx-t_0.40.0-1_trixie_amd64.deb"
-  (cd "$d" && sha256sum -- *.deb > SHA256SUMS); printf 'x' >> "$d/omx-t_0.40.0-1_trixie_amd64.deb"; }
+debset() { reset; local d=$GHSTATE/devel%v0.40.0-deps s=$work/debsrc; mkdir -p "$d" "$s"; printf 'Package: omx-t\n' > "$s/omx-t_0.40.0-1_trixie_amd64.deb"
+  (cd "$s" && sha256sum -- *.deb > "$d/SHA256SUMS"); printf 'x' >> "$s/omx-t_0.40.0-1_trixie_amd64.deb"; (cd "$s" && tar -cf "$d/deps.tar" -- *.deb); }
 debset; ds deb devel/v0.40.0-deps trixie amd64 && fail "a tampered deb was configured"
 debset; DEPS=$work/sab ds deb devel/v0.40.0-deps trixie amd64 || fail "SABOTAGE SUMS-MARK: still refused: $(cat "$work/msg")"
 cp "$root/.github/workflows/build-rpm.yml" "$work/sab.yml"; sed -i "s/ \&\& needs.build.result == 'success' \&\& inputs.publish \&\& github.event_name == 'push' \&\& startsWith(github.ref, 'refs\/tags\/v')/ \&\& inputs.publish/" "$work/sab.yml"

@@ -11,7 +11,8 @@
 #   deps-set.sh rpm <release> <fedora> <arch>    the set's rpms of fc<fedora>/<arch> (and noarch) as a local dnf repository
 #   deps-set.sh deb <release> <suite> <arch>     the set's debs of <suite>/<arch> (and all) as a local apt source
 #
-# Pre:  gh with GH_TOKEN (a draft is read with contents: write), GH_REPO. The set holds SHA256SUMS, one line per file.
+# Pre:  gh with GH_TOKEN (a draft is read with contents: write), GH_REPO. The set is deps.tar (the files, flat) and
+#       SHA256SUMS (one line per file in it).
 # Post: find: exit 0. rpm/deb: every file of the cell matches SHA256SUMS (SUMS-MARK) and, for rpm, is signed by a key of
 #       KEYS_DIR (the packages keys this repository pins, import-gpg-key/served-keys) (SIGNED-MARK); the repository is
 #       configured above every other (priority 1 / pin 1001). Exit 1 REFUSED (named, nothing configured), 2 not run.
@@ -34,10 +35,13 @@ keys=${KEYS_DIR:-$here/../import-gpg-key/served-keys}
 etc=${ETC:-/etc}
 rk() { rpmkeys ${RPMDB:+--dbpath "$RPMDB"} "$@"; }
 rm -rf "$d"; mkdir -p "$d"
-if [ "$cmd" = rpm ]; then pats=(-p "*.fc$rel_a.$arch.rpm" -p "*.fc$rel_a.noarch.rpm"); else pats=(-p "*_${rel_a}_$arch.deb" -p "*_${rel_a}_all.deb"); fi
-gh release download "$rel" -R "$GH_REPO" -D "$d" "${pats[@]}" -p SHA256SUMS ||
+# the set is two assets (deps.tar, SHA256SUMS), so packing it costs our hosts three GitHub writes, not one per file
+gh release download "$rel" -R "$GH_REPO" -D "$d" -p deps.tar -p SHA256SUMS ||
   { echo "::error::deps-set: the set $rel was not downloaded"; exit 2; }
-[ -s "$d/SHA256SUMS" ] || { echo "::error::REFUSED deps-set: $rel carries no SHA256SUMS; nothing configured"; exit 1; }
+[ -s "$d/SHA256SUMS" ] && [ -s "$d/deps.tar" ] || { echo "::error::REFUSED deps-set: $rel lacks deps.tar or SHA256SUMS; nothing configured"; exit 1; }
+if [ "$cmd" = rpm ]; then pats=("*.fc$rel_a.$arch.rpm" "*.fc$rel_a.noarch.rpm"); else pats=("*_${rel_a}_$arch.deb" "*_${rel_a}_all.deb"); fi
+tar -xf "$d/deps.tar" -C "$d" --no-same-owner --no-wildcards-match-slash --wildcards "${pats[@]}" 2>/dev/null || true
+rm -f "$d/deps.tar"
 shopt -s nullglob
 files=("$d"/*.rpm "$d"/*.deb)
 [ "${#files[@]}" -gt 0 ] || { echo "::error::REFUSED deps-set: $rel holds nothing for $cmd $rel_a/$arch; nothing configured"; exit 1; }
