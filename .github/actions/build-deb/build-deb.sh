@@ -67,12 +67,16 @@ mapfile -t built < <(find .. -maxdepth 1 -name '*.deb' ! -name '*-dbgsym_*')
 SOURCE_DATE_EPOCH=$(dpkg-parsechangelog -S Timestamp) python3 "$here/floors-deb.py" apply-deb "${built[@]}"
 python3 "$here/floors-deb.py" check "${built[@]}"
 
-changes=$(ls ../"${name}"_*.changes)
+# CHANGES-BEGIN
+# the parent directory holds one .changes per architecture built there (an amd64 build leaves its own when the arm64 one
+# runs): every one is an argument of its own, never a newline-joined string (plugin-hostd-protocol v0.22.7, 2026-12-13)
+mapfile -t changes < <(ls ../"${name}"_*.changes)
 # a repacked .deb has new sums: the .buildinfo and the .changes are rewritten to them before lintian reads them
-python3 "$here/floors-deb.py" restamp "$changes"
+python3 "$here/floors-deb.py" restamp "${changes[@]}"
 suppress=()
 [ -n "$tag" ] || [ -n "$real" ] || suppress=(--suppress-tags package-has-long-file-name)
-[ "$lint" = 0 ] || lintian --fail-on error,warning "${suppress[@]}" "$changes"
+[ "$lint" = 0 ] || lintian --fail-on error,warning "${suppress[@]}" "${changes[@]}"
+# CHANGES-END
 
 find .. -maxdepth 1 -name '*.deb' ! -name '*-dbgsym_*' -exec cp {} "$out/" \;
 ls "$out"/*.deb
