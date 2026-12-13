@@ -10,7 +10,7 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
-trap 'kill ${http:-0} 2>/dev/null || true; rm -rf "$work"' EXIT
+trap 'kill ${SERVE_PID:-0} 2>/dev/null || true; rm -rf "$work"' EXIT
 cd "$work"
 
 mkdir -p demo-1.0/debian/source debs
@@ -48,15 +48,17 @@ cp demo_1.0_all.deb debs/trixie/
 dpkg-deb -c debs/trixie/demo_1.0_all.deb | grep -E 'usr/share/doc/demo/changelog(\.Debian)?\.gz'
 echo "ok   the package carries its changelog"
 
-CHANGELOGS_URL=http://127.0.0.1:8099/changelogs "$here/.github/actions/publish-debs/publish-tree.sh" "$work/tree" debs
-grep -q '^Changelogs: http://127.0.0.1:8099/changelogs/@CHANGEPATH@_changelog$' "$work/tree/debian/trixie/Release"
+# the server first, at a port the kernel picks: the Release file names the changelog URL with that port
+# shellcheck source-path=SCRIPTDIR source=serve-tree.sh
+. "$here/tests/serve-tree.sh"
+echo probe > "$work/probe"
+serve_tree "$work" probe
+CHANGELOGS_URL=http://127.0.0.1:$SERVE_PORT/tree/changelogs "$here/.github/actions/publish-debs/publish-tree.sh" "$work/tree" debs
+grep -q "^Changelogs: http://127.0.0.1:$SERVE_PORT/tree/changelogs/@CHANGEPATH@_changelog\$" "$work/tree/debian/trixie/Release"
 grep -q 'Quieter start' "$work/tree/changelogs/d/demo/demo_1.0_changelog"
 echo "ok   the tree serves the changelog and the Release file names it"
 
-(cd "$work/tree" && python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) &
-http=$!
-sleep 1
-echo "deb [trusted=yes] http://127.0.0.1:8099/debian/trixie ./" > /etc/apt/sources.list.d/channel.list
+echo "deb [trusted=yes] http://127.0.0.1:$SERVE_PORT/tree/debian/trixie ./" > /etc/apt/sources.list.d/channel.list
 apt-get update
 out=$(apt changelog demo 2>&1 || true)
 echo "$out"

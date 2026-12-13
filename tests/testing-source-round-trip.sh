@@ -31,15 +31,15 @@ ch=$w/channel; mkdir -p "$ch/staging/deb"
 LABEL=OpenMixer-Staging SKELETON=trixie SKELETON_ARCHES=arm64 \
     "$here"/.github/actions/publish-debs/publish-tree.sh "$ch/staging/deb" "$w/staged" "$ID" > "$w/publish.log" 2>&1 || { cat "$w/publish.log"; exit 1; }
 echo "== the staging tree"; (cd "$ch/staging/deb/debian/trixie" && find . -type f | sort && grep -E '^(Label|Architectures):' Release && gpg --verify InRelease 2>&1 | grep -E 'Good signature')
-(cd "$ch" && exec python3 -m http.server 8080 --bind 127.0.0.1 >/dev/null 2>&1) &
-server=$!
-trap 'kill "$server" 2>/dev/null; rm -rf "$w"' EXIT
-sleep 2
+# shellcheck source-path=SCRIPTDIR source=serve-tree.sh
+. "$here/tests/serve-tree.sh"
+trap 'kill "${SERVE_PID:-}" 2>/dev/null; rm -rf "$w"' EXIT
+serve_tree "$ch" staging/deb/debian/trixie/Release || fail "the staging tree is not served"
 apt-get install -y -qq "$deb" >/dev/null 2>&1
 t=/etc/apt/sources.list.d/openmixer-testing.sources
 gpg --armor --export "$ID" > /usr/share/keyrings/staging-test.asc
 # the one stub: the host and key of this proof's channel in place of www.openmixer.org's
-sed -i -e 's|https://www.openmixer.org/staging/deb/|http://127.0.0.1:8080/staging/deb/|' -e 's|openmixer-archive-keyring.asc|staging-test.asc|' "$t"
+sed -i -e "s|https://www.openmixer.org/staging/deb/|http://127.0.0.1:$SERVE_PORT/staging/deb/|" -e 's|openmixer-archive-keyring.asc|staging-test.asc|' "$t"
 cand() { apt-cache policy omx-probe | awk '/Candidate:/ {print $2}'; }
 echo "== disabled (as installed)"; grep -qx 'Enabled: no' "$t" || fail "the testing source is not installed disabled: $(grep '^Enabled' "$t")"
 apt-get update 2>&1 | grep -E '127.0.0.1|^[WE]:' || true
