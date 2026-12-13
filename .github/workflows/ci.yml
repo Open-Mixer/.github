@@ -82,6 +82,7 @@ jobs:
       - run: tests/build-rpm-channel-repos.sh
       - run: tests/build-rpm-floors.sh
       - run: tests/build-deb-floors.sh
+      - run: tests/devel-prerelease.sh
       - run: tests/publish-served-url.sh
       - run: tests/release-matrix.sh
       - run: tests/arch-coverage.sh

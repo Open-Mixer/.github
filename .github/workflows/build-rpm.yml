@@ -267,7 +267,19 @@ jobs:
       build-number: ${{ steps.preflight.outputs.build-number }}
       # the one devel channel (devel/rolling) when this run reads and publishes it, empty otherwise (the level step)
       devel-channel: ${{ steps.level.outputs.devel }}
+      # a public repository's devel tag whose build dependencies our hosts packed into the draft release devel/<tag>-deps
+      # (owner 2026-12-13): it builds against that set alone and is handed back as the devel/<tag> prerelease; empty
+      # for every other run, which reads base-url as before (tests/devel-prerelease.sh)
+      deps-release: ${{ steps.deps.outputs.deps-release }}
     steps:
+      - id: deps
+        if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push' && github.event.repository.private == false && inputs.target-repo == '' && inputs.source-ref == ''
+        uses: Open-Mixer/.github/.github/actions/devel-deps@openmixer-v1
+        with:
+          mode: find
+          tag: ${{ github.ref_name }}
+          token: ${{ github.token }}
+
       # the cells this run builds and checks: the quick set or the full matrix (docs/release-operations.md)
       - id: matrix
         uses: Open-Mixer/.github/.github/actions/release-matrix@openmixer-v1
@@ -524,8 +536,18 @@ jobs:
       # staged or staging: the staging channel beside it, at a higher priority, so the build takes what the wave staged
       # a pull request into devel: add-openmixer itself adds the staging channel and refuses an absent one by name
       # (devel -> staging -> prod); the step runs for it whatever channel-deps says
+      # a devel tag with its dependency set (devel/<tag>-deps) builds against that set alone, never base-url (production)
+      - uses: Open-Mixer/.github/.github/actions/devel-deps@openmixer-v1
+        if: needs.preflight.outputs.deps-release != ''
+        with:
+          mode: rpm
+          release: ${{ needs.preflight.outputs.deps-release }}
+          release-name: ${{ matrix.fedora }}
+          arch: ${{ matrix.arch }}
+          token: ${{ github.token }}
+
       - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
-        if: inputs.channel-deps || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release') || ((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT != '')
+        if: needs.preflight.outputs.deps-release == '' && (inputs.channel-deps || (inputs.staged || (github.event_name == 'push' && github.ref == 'refs/heads/devel')) || inputs.staging || (startsWith(github.event_name, 'pull_request') && github.base_ref == 'devel' && inputs.release-package == 'openmixer-release') || ((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT != ''))
         with:
           # a release unit's tag holds its members at the unit's versions (add-openmixer unit-pin.sh)
           unit: ${{ (startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch') && vars.OMX_RELEASE_UNIT || '' }}
@@ -538,7 +560,7 @@ jobs:
           devel-channel: ${{ needs.preflight.outputs.devel-channel }}
 
       - name: Show what the channel provides the build
-        if: inputs.channel-deps
+        if: inputs.channel-deps && needs.preflight.outputs.deps-release == ''
         env:
           RELEASE_PACKAGE: ${{ inputs.release-package }}
         run: |
@@ -592,7 +614,7 @@ jobs:
       # the full matrix never goes out on top of a version the channel has for the quick set alone: the cells the
       # dependency lacks could not install what this release publishes (docs/release-operations.md)
       - uses: Open-Mixer/.github/.github/actions/quick-deps@openmixer-v1
-        if: needs.preflight.outputs.set == 'full' && inputs.publish && inputs.channel-deps && env.RELEASE_TAG != ''
+        if: needs.preflight.outputs.set == 'full' && inputs.publish && inputs.channel-deps && env.RELEASE_TAG != '' && needs.preflight.outputs.deps-release == ''
         with:
           kind: rpm
           base-url: ${{ inputs.base-url }}
@@ -887,6 +909,66 @@ jobs:
             gh release upload "$TAG" signed/*.rpm --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
+  # A public repository's devel tag (its dependency set packed by our hosts, devel/<tag>-deps): every cell built here, the
+  # rpms signed with the packages key, every package attached to the DRAFT prerelease devel/<tag>, published once both
+  # kinds are there; the devel channel's GitHub intake imports it (owner 2026-12-13). A cell that failed attaches
+  # nothing: the job needs the whole build green (tests/devel-prerelease.sh).
+  devel-prerelease-go:
+    name: Devel prerelease gate
+    needs: [preflight, build]
+    # the conditions live here, so that the job which signs and attaches carries the tag condition alone (publish-only-by-tag)
+    if: ${{ !cancelled() && needs.preflight.outputs.deps-release != '' && needs.build.result == 'success' && inputs.publish && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "every cell built; the devel prerelease of this tag may be attached"
+
+  devel-prerelease:
+    name: Hand the signed packages to the devel channel (devel/<tag> prerelease)
+    needs: [preflight, devel-prerelease-go]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: fedora:${{ fromJSON(needs.preflight.outputs.cells)[0].fedora }}
+    permissions:
+      contents: write
+    steps:
+      - name: Install the tools
+        run: dnf install -y --setopt=install_weak_deps=False rpm-sign gnupg2 pinentry gh findutils
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ inputs.package-name }}-rpms-fc*
+          merge-multiple: true
+          path: collected
+
+      - uses: Open-Mixer/.github/.github/actions/import-gpg-key@openmixer-v1
+        with:
+          gpg-key: ${{ secrets.OPENMIXER_PACKAGES_SIGNING_KEY }}
+          gpg-passphrase: ${{ secrets.PACKAGES_SIGNING_PASSPHRASE }}
+
+      # the packages key and no other (pinned-fingerprints.txt): a secret mapped to another key signs nothing
+      - name: Check the signing key is the packages key
+        run: |
+          set -euo pipefail
+          [ "$OPENMIXER_GPG_KEY_ID" = 6AF1C62FF70BD10D5CA9DDE58A27655323BADDA6 ] ||
+            { echo "::error::the signing secret holds $OPENMIXER_GPG_KEY_ID, not the packages key 6AF1C62FF70BD10D5CA9DDE58A27655323BADDA6"; exit 1; }
+
+      - name: Sign every rpm
+        run: |
+          set -euo pipefail
+          mkdir -p signed
+          find collected -name '*.rpm' -exec cp -t signed/ {} +
+          rpmsign --addsign --define "_openpgp_sign_id $OPENMIXER_GPG_KEY_ID" --define "_gpg_name $OPENMIXER_GPG_KEY_ID" signed/*.rpm
+
+      - uses: Open-Mixer/.github/.github/actions/devel-prerelease@openmixer-v1
+        with:
+          kind: rpm
+          tag: ${{ github.ref_name }}
+          dir: signed
+          token: ${{ github.token }}
+
   # The live wait: the channel the install check reads serves the version. GitHub Pages is retired for devel and staging and
   # production is written by our hosts to pkg.0cs.lan (owner 2026-12-11): with no target-repo nothing here publishes, and
   # the wait reads channel-url's cells.tsv (.github/actions/channel-live) until our hosts have published the version, on
@@ -895,7 +977,7 @@ jobs:
   live:
     name: The channel serves the version
     needs: [preflight, build, publish, publish-release]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.skip != 'true' && needs.build.result == 'success' && ((inputs.publish && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || inputs.staged) && (inputs.target-repo == '' || needs.publish.result == 'success' || needs.publish-release.result == 'success') && (!inputs.staged || needs.preflight.outputs.candidate-version != '') }}
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.preflight.outputs.skip != 'true' && needs.preflight.outputs.deps-release == '' && needs.build.result == 'success' && ((inputs.publish && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) || inputs.staged) && (inputs.target-repo == '' || needs.publish.result == 'success' || needs.publish-release.result == 'success') && (!inputs.staged || needs.preflight.outputs.candidate-version != '') }}
     runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner }}
     timeout-minutes: 40
     steps:
@@ -1019,7 +1101,7 @@ jobs:
   # calls this workflow). Without it the step fails loudly with an error naming the missing permission.
   report-failure:
     name: Report a failed release
-    needs: [preflight, build, publish-go, publish, publish-release, release, live, verify]
+    needs: [preflight, build, publish-go, publish, publish-release, release, live, verify, devel-prerelease-go, devel-prerelease]
     if: ${{ always() && inputs.publish && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ${{ startsWith(github.event_name, 'pull_request') && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || (startsWith(github.ref, 'refs/tags/') || github.event_name == 'release') && github.event.repository.private == false && 'ubuntu-latest' || inputs.runner }}
     timeout-minutes: 5
