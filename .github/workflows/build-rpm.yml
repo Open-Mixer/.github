@@ -975,7 +975,8 @@ jobs:
   report:
     name: Report the devel tag to our hosts
     needs: [preflight, build, devel-prerelease-go, devel-prerelease]
-    if: ${{ always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' }}
+    # !cancelled(): past a failed build (a red is reported too), never past a preflight that did not run (enabled false)
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' }}
     runs-on: [self-hosted, host-msi]
     timeout-minutes: 5
     steps:
