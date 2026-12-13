@@ -65,7 +65,9 @@ for jn, job in jobs.items():
     if not ro:
         continue
     if jn in needs:
-        assert ARC in ro and "vars.OMX_RUNNER" not in ro, f"{name}: job {jn} needs a private runner and does not name {ARC}: {ro}"
+        # the ARC scale set, or one named host of ours (a job that needs what only that host holds: the report job posts on
+        # the bus through the host's own bus clone, tests/devel-prerelease.sh)
+        assert (ARC in ro or "'host-" in ro) and "vars.OMX_RUNNER" not in ro, f"{name}: job {jn} needs a private runner and names neither {ARC} nor a host-<name> runner: {ro}"
         continue
     assert "vars.OMX_RUNNER" not in ro, f"{name}: job {jn} reads vars.OMX_RUNNER: {ro}"
     for ctx in cases(defaults):
@@ -148,7 +150,7 @@ lines[n] = "    runs-on: arc-freemixer"
 open(out, "w").write("\n".join(lines))
 print(next(k for k, j in yaml.safe_load(open(out))["jobs"].items() if j.get("runs-on") == "arc-freemixer"))
 PY2
-{ cat "$list"; echo "build-rpm-arc.yml $(cat "$t/first-job")"; } > "$t/needs.txt"
+{ cat "$list"; sed -n "s/^build-rpm.yml /build-rpm-arc.yml /p" "$list"; echo "build-rpm-arc.yml $(cat "$t/first-job")"; } > "$t/needs.txt"
 if check "$t/build-rpm-arc.yml" "$t/needs.txt" >/dev/null 2>&1; then echo "ok   control: a needs-private job naming ARC passes"
 else echo "FAIL control: a needs-private job naming ARC is red"; fail=1; fi
 exit "$fail"

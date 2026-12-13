@@ -969,6 +969,25 @@ jobs:
           dir: signed
           token: ${{ github.token }}
 
+  # The outcome of a public repository's devel tag, reported from OUR runner on the LAN (owner 2026-12-13: our hosts never
+  # poll GitHub; runners report): one bus message with the repository, the tag, the kind, the result, the prerelease and
+  # the run. A red build or a red hand-over reports red the same way, and that report starts the local build on our hosts.
+  report:
+    name: Report the devel tag to our hosts
+    needs: [preflight, build, devel-prerelease-go, devel-prerelease]
+    if: ${{ always() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' }}
+    runs-on: [self-hosted, host-msi]
+    timeout-minutes: 5
+    steps:
+      - name: Post the outcome on the bus
+        env:
+          REPO: ${{ github.event.repository.name }}
+          TAG: ${{ github.ref_name }}
+          RESULT: ${{ needs.build.result == 'success' && needs.devel-prerelease.result == 'success' && 'green' || 'red' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REL_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/devel/${{ github.ref_name }}
+        run: bash "$HOME/.local/share/omx/ops-run/ops/tools/gh-release-report.sh" "$REPO" "$TAG" rpm "$RESULT" "$RUN_URL" "$REL_URL"
+
   # The live wait: the channel the install check reads serves the version. GitHub Pages is retired for devel and staging and
   # production is written by our hosts to pkg.0cs.lan (owner 2026-12-11): with no target-repo nothing here publishes, and
   # the wait reads channel-url's cells.tsv (.github/actions/channel-live) until our hosts have published the version, on

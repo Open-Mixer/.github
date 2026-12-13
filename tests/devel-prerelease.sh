@@ -147,6 +147,11 @@ assert "build" in go["needs"] and "devel-prerelease-go" in dp["needs"], "devel-p
 assert "needs.build.result == 'success'" in go["if"], "devel-prerelease runs without the whole build green"
 assert "needs.preflight.outputs.deps-release != ''" in go["if"], "devel-prerelease runs without a dependency set"
 assert "always()" not in dp["if"] and "cancelled()" not in dp["if"], "devel-prerelease runs past a skipped gate"
+rp = j["report"]
+assert {"build", "devel-prerelease"} <= set(rp["needs"]), "the report does not wait for every build and the hand-over"
+assert rp["if"].replace("${{", "").strip().startswith("always()"), "a red build is not reported"
+assert "self-hosted" in rp["runs-on"], "the report does not run on our own runner (it posts on our bus)"
+assert "needs.build.result == 'success' && needs.devel-prerelease.result == 'success'" in rp["steps"][0]["env"]["RESULT"], "the report calls a red run green"
 assert "needs.preflight.outputs.deps-release == ''" in j["live"]["if"], "the live wait on our channel runs for a devel tag"
 steps = j["build"]["steps"]
 add = [s for s in steps if "add-openmixer" in s.get("uses", "")][0]
@@ -159,7 +164,7 @@ for wf in build-rpm.yml build-deb.yml; do
   f=$root/.github/workflows/$wf
   wf_check "$f" >/dev/null 2>&1 || { wf_check "$f"; fail "$wf: the devel-prerelease wiring"; }
 done
-ok "build-rpm.yml, build-deb.yml: the prerelease needs the whole build green, the build reads the set alone, no live wait"
+ok "build-rpm.yml, build-deb.yml: the prerelease needs the whole build green, the build reads the set alone, no live wait; the report needs every build, runs on our runner whatever the result, and says red unless all is green"
 
 # --- sabotage: each guard removed goes red ---
 sab() { # <name> <file> <sed expression> <command that must now go wrong>
@@ -180,4 +185,7 @@ debset; DEPS=$work/sab ds deb devel/v0.40.0-deps trixie amd64 || fail "SABOTAGE 
 cp "$root/.github/workflows/build-rpm.yml" "$work/sab.yml"; sed -i "s/ \&\& needs.build.result == 'success' \&\& inputs.publish \&\& github.event_name == 'push' \&\& startsWith(github.ref, 'refs\/tags\/v')/ \&\& inputs.publish/" "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-rpm.yml" "$work/sab.yml" || fail "sabotage build-green changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE build-green: a prerelease without the whole build green passed"
+cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i '/^  report:$/,/^    steps:/s/    if: \${{ always() \&\& /    if: ${{ /' "$work/sab.yml"
+! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage report-always changed nothing"
+wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE report-always: a report that a red build skips passed"
 ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK and the build-green condition each removed go red"
