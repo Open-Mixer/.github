@@ -1,0 +1,191 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# A public repository's devel tag on GitHub-hosted runners (owner 2026-12-13): its build dependencies come from the draft
+# release devel/<tag>-deps our hosts packed, and its signed packages go back as the prerelease devel/<tag>, which the
+# devel channel's GitHub intake imports. Proves, with real rpms signed by a throwaway key and a fake gh:
+#   - attach: a package of another version is REFUSED and nothing is attached; an unsigned rpm, or one signed by another
+#     key, is REFUSED; the release stays a DRAFT until every kind the commit packages is there, then is published;
+#     a deb is attached under <name>_<version>_<suite>_<arch>.deb;
+#   - deps-set: no set = nothing found (the tag reads base-url as before); a file that does not match SHA256SUMS
+#     (tampered) and an rpm not signed by a pinned key are REFUSED and nothing is configured; a good set is configured;
+#   - the workflows: the devel-prerelease job needs the whole build green (a failed cell attaches nothing), the build reads
+#     the set and never add-openmixer with one, and the live wait on pkg.0cs.lan never runs for a devel tag.
+# Sabotage: each guard (VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, the build-green condition) removed goes red.
+#
+#   devel-prerelease.sh
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+root=$here/..
+act=$root/.github/actions/devel-prerelease
+deps=$root/.github/actions/devel-deps
+work=$(mktemp -d)
+trap 'gpgconf --homedir "$work/gnupg" --kill all >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+ok() { echo "ok   $*"; }
+{ command -v rpmbuild && command -v rpmsign; } >/dev/null || fail "rpmbuild and rpmsign are needed (rpm-build, rpm-sign)"
+
+# --- a throwaway signing key, and a foreign one ---
+export GNUPGHOME=$work/gnupg; mkdir -m 700 "$GNUPGHOME"
+mkkey() { gpg --batch -q --passphrase '' --quick-gen-key "$1" ed25519 sign never 2>/dev/null
+  gpg --batch --with-colons --list-keys "$1" | awk -F: '$1 == "fpr" { print $10; exit }'; }
+good=$(mkkey 'Test Packages <good@example.org>') bad=$(mkkey 'Someone Else <bad@example.org>')
+mkdir -p "$work/keys"; gpg --batch -q --armor --export "$good" > "$work/keys/good.asc"
+goodid=$(tr 'A-F' 'a-f' <<<"${good: -16}")
+
+# --- real rpms: <name>-<version>-1.fc45.noarch.rpm ---
+mkrpm() { # <name> <version> <out dir>
+  local top=$work/rpmtop-$1-$2; mkdir -p "$top"/{SPECS,BUILD,RPMS,SRPMS,SOURCES}
+  printf 'Name: %s\nVersion: %s\nRelease: 1%%{?dist}\nSummary: t\nLicense: GPL-3.0-or-later\nBuildArch: noarch\n%%description\nt\n%%files\n' "$1" "$2" > "$top/SPECS/t.spec"
+  rpmbuild -bb -D "_topdir $top" -D 'dist .fc45' "$top/SPECS/t.spec" >/dev/null 2>&1 || fail "rpmbuild $1 $2"
+  mkdir -p "$3"; cp "$top"/RPMS/noarch/*.rpm "$3/"
+}
+sign() { rpmsign --addsign -D "_gpg_name $1" -D '_gpg_path '"$GNUPGHOME" "${@:2}" >/dev/null 2>&1 || fail "rpmsign"; }
+
+# --- a fake gh: releases are directories, a draft carries .draft ---
+mkdir -p "$work/bin" "$work/gh"
+cat > "$work/bin/gh" <<'X'
+#!/bin/bash
+st=$GHSTATE
+if [ "$1" = api ]; then cat "$GHTREE"; exit 0; fi
+[ "$1" = release ] || exit 9
+op=$2 rel=$3; shift 3
+d=$st/${rel//\//%}
+args=() json=; while [ $# -gt 0 ]; do case $1 in -R|--target|--title|--notes) shift 2 ;; --json) json=1; shift 2 ;; --jq) shift 2 ;; -D) dl=$2; shift 2 ;; -p) pats+=("$2"); shift 2 ;; --*) shift ;; *) args+=("$1"); shift ;; esac; done
+case $op in
+  view) [ -d "$d" ] || exit 1; [ -z "$json" ] || ls "$d" ;;
+  create) [ ! -d "$d" ] || exit 1; mkdir -p "$d"; touch "$d/.draft" ;;
+  upload) [ -d "$d" ] || exit 1; cp "${args[@]}" "$d/" ;;
+  edit) rm -f "$d/.draft" ;;
+  download) [ -d "$d" ] || exit 1; shopt -s nullglob; for f in "$d"/*; do b=$(basename "$f"); for p in "${pats[@]}"; do [[ $b == $p ]] && cp "$f" "$dl/"; done; done; exit 0 ;;
+esac
+X
+chmod +x "$work/bin/gh"
+# createrepo_c and dpkg-deb as fakes where the host lacks them: what is checked is what the scripts decide
+cat > "$work/bin/createrepo_c" <<'X'
+#!/bin/bash
+mkdir -p "${@: -1}/repodata"
+X
+cat > "$work/bin/dpkg-deb" <<'X'
+#!/bin/bash
+# -f <file> <field>: the fields live in the file itself, one "Field: value" per line
+[ "$1" = -f ] && sed -n "s/^$3: //p" "$2"
+X
+cat > "$work/bin/dpkg-scanpackages" <<'X'
+#!/bin/bash
+ls
+X
+chmod +x "$work/bin/"*
+export PATH=$work/bin:$PATH GHSTATE=$work/gh GH_REPO=Open-Mixer/example GITHUB_SHA=c0ffee GHTREE=$work/tree
+reset() { rm -rf "${GHSTATE:?}"/*; }
+asset_list() { ls "$GHSTATE/devel%$1" 2>/dev/null; }
+
+# --- attach ---
+mkrpm omx-t 0.40.0 "$work/r40"; sign "$good" "$work"/r40/*.rpm
+mkrpm omx-t 0.39.0 "$work/r39"; sign "$good" "$work"/r39/*.rpm
+mkrpm omx-t 0.40.0 "$work/r40u"
+mkrpm omx-t 0.40.0 "$work/r40b"; sign "$bad" "$work"/r40b/*.rpm
+mkdeb() { mkdir -p "$1/trixie"; printf 'Package: omx-t\nVersion: %s\nArchitecture: amd64\n' "$2" > "$1/trixie/omx-t_$2_amd64.deb"; }
+mkdeb "$work/d40" 0.40.0-1; mkdeb "$work/d39" 0.39.0-1
+printf 'packaging/omx-t.spec\ndebian/control\nsrc/a.c\n' > "$work/tree"
+at() { SIGN_KEYID=$goodid bash "${ATTACH:-$act/attach.sh}" "$@" > "$work/msg" 2>&1; }
+
+reset; at rpm "$work/r39" v0.40.0 && fail "attach took an rpm of 0.39.0 for v0.40.0"
+grep -q 'REFUSED' "$work/msg" && [ -z "$(asset_list v0.40.0)" ] || fail "a wrong-version rpm was not refused with nothing attached: $(cat "$work/msg")"
+reset; at deb "$work/d39" v0.40.0 && fail "attach took a deb of 0.39.0 for v0.40.0"
+[ -z "$(asset_list v0.40.0)" ] || fail "a wrong-version deb attached something"
+ok "attach: a package of another version than the tag is REFUSED, nothing attached (VERSION-MARK)"
+
+reset; at rpm "$work/r40u" v0.40.0 && fail "attach took an unsigned rpm"
+reset; at rpm "$work/r40b" v0.40.0 && fail "attach took an rpm signed by another key"
+grep -q 'not signed by' "$work/msg" && [ -z "$(asset_list v0.40.0)" ] || fail "a foreign signature was not refused by name: $(cat "$work/msg")"
+ok "attach: an unsigned rpm and one signed by another key are REFUSED, nothing attached (SIGNED-MARK)"
+
+reset; at rpm "$work/r40" v0.40.0 || fail "a good rpm set was refused: $(cat "$work/msg")"
+[ -e "$GHSTATE/devel%v0.40.0/.draft" ] || fail "the release was published with its deb kind missing"
+at deb "$work/d40" v0.40.0 || fail "a good deb set was refused: $(cat "$work/msg")"
+[ ! -e "$GHSTATE/devel%v0.40.0/.draft" ] || fail "the release stayed a draft with both kinds there"
+asset_list v0.40.0 | grep -qx 'omx-t_0.40.0-1_trixie_amd64.deb' || fail "the deb is not named <name>_<version>_<suite>_<arch>.deb: $(asset_list v0.40.0)"
+reset; printf 'packaging/omx-t.spec\n' > "$work/tree"; at rpm "$work/r40" v0.40.0
+[ ! -e "$GHSTATE/devel%v0.40.0/.draft" ] || fail "an rpm-only repository's release stayed a draft"
+printf 'packaging/omx-t.spec\ndebian/control\n' > "$work/tree"
+ok "attach: the release stays a DRAFT until every kind the commit packages is there, then it is published (WHOLE-MARK)"
+
+# --- deps-set ---
+ds() { KEYS_DIR=$work/keys DEPS_DIR=$work/deps ETC=$work/etc RPMDB=$work/rpmdb bash "${DEPS:-$deps/deps-set.sh}" "$@" > "$work/msg" 2>&1; }
+mkdir -p "$work/etc/yum.repos.d" "$work/etc/apt/sources.list.d" "$work/etc/apt/preferences.d" "$work/rpmdb"
+reset
+[ -z "$(KEYS_DIR=$work/keys bash "$deps/deps-set.sh" find v0.40.0)" ] || fail "find named a set that does not exist"
+mkset() { # <files dir>
+  reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d"; touch "$d/.draft"
+  (cd "$1" && sha256sum -- *.rpm > "$d/SHA256SUMS" && tar -cf "$d/deps.tar" -- *.rpm)
+}
+mkset "$work/r40"
+[ "$(bash "$deps/deps-set.sh" find v0.40.0)" = devel/v0.40.0-deps ] || fail "find did not name the set"
+ds rpm devel/v0.40.0-deps 45 x86_64 || fail "a good set was refused: $(cat "$work/msg")"
+grep -q 'priority=1' "$work/etc/yum.repos.d/omx-deps.repo" || fail "the set's repository is not configured first"
+ok "deps-set: no set finds nothing (base-url as before); a good set is configured as the first repository"
+
+rm -f "$work/etc/yum.repos.d/omx-deps.repo"
+cp -r "$work/r40" "$work/r40t"; printf 'x' >> "$(ls "$work"/r40t/*.rpm)"; mkset "$work/r40t"; (cd "$work/r40" && sha256sum -- *.rpm > "$GHSTATE/devel%v0.40.0-deps/SHA256SUMS")
+ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a tampered dependency was configured"
+grep -q 'SHA256SUMS' "$work/msg" && [ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "a tampered file was not refused by name, or something was configured: $(cat "$work/msg")"
+ok "deps-set: a file that does not match SHA256SUMS (tampered) is REFUSED, nothing configured (SUMS-MARK)"
+
+mkset "$work/r40b"
+ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a dependency signed by another key was configured"
+[ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "a foreign-signed set configured a repository"
+ok "deps-set: an rpm not signed by a pinned key is REFUSED, nothing configured (SIGNED-MARK)"
+
+# --- the workflows ---
+wf_check() { # <workflow file>: 0 when the wiring holds
+  python3 -I - "$1" <<'PY'
+import sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+j = w["jobs"]; go = j["devel-prerelease-go"]; dp = j["devel-prerelease"]
+assert "build" in go["needs"] and "devel-prerelease-go" in dp["needs"], "devel-prerelease does not wait for the whole build"
+assert "needs.build.result == 'success'" in go["if"], "devel-prerelease runs without the whole build green"
+assert "needs.preflight.outputs.deps-release != ''" in go["if"], "devel-prerelease runs without a dependency set"
+assert "always()" not in dp["if"] and "cancelled()" not in dp["if"], "devel-prerelease runs past a skipped gate"
+rp = j["report"]
+assert {"build", "devel-prerelease"} <= set(rp["needs"]), "the report does not wait for every build and the hand-over"
+assert rp["if"].replace("${{", "").strip().startswith("!cancelled()"), "a red build is not reported"
+assert "self-hosted" in rp["runs-on"], "the report does not run on our own runner (it posts on our bus)"
+assert "needs.build.result == 'success' && needs.devel-prerelease.result == 'success'" in rp["steps"][0]["env"]["RESULT"], "the report calls a red run green"
+assert "needs.preflight.outputs.deps-release == ''" in j["live"]["if"], "the live wait on our channel runs for a devel tag"
+steps = j["build"]["steps"]
+add = [s for s in steps if "add-openmixer" in s.get("uses", "")][0]
+assert add["if"].startswith("needs.preflight.outputs.deps-release == '' && ("), "add-openmixer reads base-url with a dependency set"
+ds = [s for s in steps if "devel-deps" in s.get("uses", "")][0]
+assert steps.index(ds) < steps.index(add) and ds["if"] == "needs.preflight.outputs.deps-release != ''", "the build does not take the set"
+PY
+}
+for wf in build-rpm.yml build-deb.yml; do
+  f=$root/.github/workflows/$wf
+  wf_check "$f" >/dev/null 2>&1 || { wf_check "$f"; fail "$wf: the devel-prerelease wiring"; }
+done
+ok "build-rpm.yml, build-deb.yml: the prerelease needs the whole build green, the build reads the set alone, no live wait; the report needs every build, runs on our runner whatever the result, and says red unless all is green"
+
+# --- sabotage: each guard removed goes red ---
+sab() { # <name> <file> <sed expression> <command that must now go wrong>
+  cp "$2" "$work/sab"; sed -i "$3" "$work/sab"; ! cmp -s "$2" "$work/sab" || fail "sabotage $1 changed nothing"
+}
+sab VERSION-MARK "$act/attach.sh" '/VERSION-MARK/s/^/: #/'
+reset; ATTACH=$work/sab at rpm "$work/r39" v0.40.0 && [ -n "$(asset_list v0.40.0)" ] || fail "SABOTAGE VERSION-MARK: still refused"
+# shellcheck disable=SC2016 # the sed expression names the script's own $keyid
+sab SIGNED-MARK "$act/attach.sh" 's/| grep -qi "Key ID $keyid"/| cat >\/dev\/null/'
+reset; ATTACH=$work/sab at rpm "$work/r40u" v0.40.0 && [ -n "$(asset_list v0.40.0)" ] || fail "SABOTAGE SIGNED-MARK: still refused"
+sab WHOLE-MARK "$act/attach.sh" 's/exit 0; }  # WHOLE-MARK/:; }  # WHOLE-MARK/'
+reset; ATTACH=$work/sab at rpm "$work/r40" v0.40.0 || true; [ ! -e "$GHSTATE/devel%v0.40.0/.draft" ] || fail "SABOTAGE WHOLE-MARK: still a draft"
+sab SUMS-MARK "$deps/deps-set.sh" 's/END { exit !(found \&\& ok) }/END { exit 0 }/'
+debset() { reset; local d=$GHSTATE/devel%v0.40.0-deps s=$work/debsrc; mkdir -p "$d" "$s"; printf 'Package: omx-t\n' > "$s/omx-t_0.40.0-1_trixie_amd64.deb"
+  (cd "$s" && sha256sum -- *.deb > "$d/SHA256SUMS"); printf 'x' >> "$s/omx-t_0.40.0-1_trixie_amd64.deb"; (cd "$s" && tar -cf "$d/deps.tar" -- *.deb); }
+debset; ds deb devel/v0.40.0-deps trixie amd64 && fail "a tampered deb was configured"
+debset; DEPS=$work/sab ds deb devel/v0.40.0-deps trixie amd64 || fail "SABOTAGE SUMS-MARK: still refused: $(cat "$work/msg")"
+cp "$root/.github/workflows/build-rpm.yml" "$work/sab.yml"; sed -i "s/ \&\& needs.build.result == 'success' \&\& inputs.publish \&\& github.event_name == 'push' \&\& startsWith(github.ref, 'refs\/tags\/v')/ \&\& inputs.publish/" "$work/sab.yml"
+! cmp -s "$root/.github/workflows/build-rpm.yml" "$work/sab.yml" || fail "sabotage build-green changed nothing"
+wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE build-green: a prerelease without the whole build green passed"
+cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i '/^  report:$/,/^    steps:/s/    if: \${{ !cancelled() \&\& /    if: ${{ /' "$work/sab.yml"
+! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage report-not-cancelled changed nothing"
+wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE report-not-cancelled: a report that a red build skips passed"
+ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK and the build-green condition each removed go red"

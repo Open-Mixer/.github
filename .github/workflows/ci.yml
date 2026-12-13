@@ -327,6 +327,12 @@ jobs:
         shell: bash
         run: tests/devel-channel-publish.sh ${{ matrix.kind }}
 
+      # real rpms signed by a throwaway key: the container with rpm-build, rpm-sign and PyYAML
+      - name: A devel tag on GitHub-hosted runners - its dependency set in, its signed packages out as devel/<tag>
+        if: matrix.kind == 'rpm'
+        shell: bash
+        run: tests/devel-prerelease.sh
+
       - name: A done wave is promoted into staging with the same bytes, and other bytes at a staged path are refused
         shell: bash
         run: tests/promote-wave.sh ${{ matrix.kind }}

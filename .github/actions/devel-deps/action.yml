@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: devel-deps
+description: The build-dependency set our hosts packed for a public repository's devel tag (the draft release devel/<tag>-deps) - found, or configured in this container
+
+# Owner 2026-12-13: a public repository's devel tag builds on GitHub-hosted runners, which cannot reach the devel channel
+# (pkg.0cs.lan); our hosts pack the tag's build-dependency closure from it into the draft release devel/<tag>-deps before
+# they push the tag. find says whether that set exists; rpm and deb configure it as this container's first repository.
+# Reads only: the packages go back through devel-prerelease.
+
+inputs:
+  mode:
+    description: "find, rpm or deb"
+    required: true
+  tag:
+    description: find - the release tag (v<version>)
+    default: ''
+  release:
+    description: rpm, deb - the dependency set (devel/<tag>-deps)
+    default: ''
+  release-name:
+    description: rpm, deb - the Fedora release or the Debian suite of this cell
+    default: ''
+  arch:
+    description: rpm, deb - the architecture of this cell
+    default: ''
+  token:
+    description: a token that reads the repository's draft releases (contents write)
+    required: true
+
+outputs:
+  deps-release:
+    description: find - devel/<tag>-deps when that set exists, empty when it does not
+    value: ${{ steps.run.outputs.deps-release }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        MODE: ${{ inputs.mode }}
+        TAG: ${{ inputs.tag }}
+        REL: ${{ inputs.release }}
+        REL_NAME: ${{ inputs.release-name }}
+        ARCH: ${{ inputs.arch }}
+      run: |
+        set -euo pipefail
+        case $MODE in
+          find) echo "deps-release=$("$GITHUB_ACTION_PATH/deps-set.sh" find "$TAG")" >> "$GITHUB_OUTPUT" ;;
+          rpm|deb) "$GITHUB_ACTION_PATH/deps-set.sh" "$MODE" "$REL" "$REL_NAME" "$ARCH" ;;
+          *) echo "::error::devel-deps: mode is find, rpm or deb, not '$MODE'"; exit 2 ;;
+        esac

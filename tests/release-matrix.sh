@@ -149,7 +149,7 @@ def run(kind, inputs, event, ref_type, var, branch="main", dvar=None):
     # the devel step reads a merge to devel's version and the preflight says whether it is published (skip, .github#289);
     # none of these runs is one
     # and the level step names no wave's devel channel (tests/devel-channel-publish.sh renders one)
-    steps = O(matrix=O(outputs=out), devel=O(outputs=O(version="")), preflight=O(outputs=O(skip="", **{"build-number": ""})), level=O(outputs=O(devel="", base="")), names=named.names)
+    steps = O(matrix=O(outputs=out), devel=O(outputs=O(version="")), preflight=O(outputs=O(skip="", **{"build-number": ""})), level=O(outputs=O(devel="", base="")), deps=O(outputs=O(**{"deps-release": ""})), names=named.names)
     pre = d["jobs"]["preflight"]
     needs = O(preflight=O(outputs=O({k: ev(v, full, event, ref_type, var, steps=steps, branch=branch, dvar=dvar) for k, v in pre["outputs"].items()})))
     names = {}
@@ -379,7 +379,7 @@ for kind, (path, rel_in, key) in WF.items():
         full = dict(base, **inputs)
         tag = ev(d["jobs"]["build"]["env"]["RELEASE_TAG"], full, "push", rt)
         e = qd[0]["if"].replace("env.RELEASE_TAG", repr(tag))
-        return bool(ev("${{ " + e + " }}", full, "push", rt, needs=O(preflight=O(outputs=O(set=set_)))))
+        return bool(ev("${{ " + e + " }}", full, "push", rt, needs=O(preflight=O(outputs=O(set=set_, **{"deps-release": ""})))))
     assert runs({"publish": True}, "tag", "full"), f"{path}: a full release does not check its dependencies"
     assert runs({"publish": True, "source-ref": "v1.2.0"}, "branch", "full"), f"{path}: a full release of another tag does not check its dependencies"
     assert not runs({"publish": True}, "tag", "quick"), f"{path}: an interim tag is held to full dependencies"

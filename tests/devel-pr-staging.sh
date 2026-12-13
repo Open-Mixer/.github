@@ -178,7 +178,8 @@ for wf in wfs:
         fails.append(f"{wf}: contract-bootstrap runs before add-openmixer, so a bootstrap never sees staging")
     # vars.OMX_RELEASE_UNIT: unset ('') but in a release unit's tag run (tests/release-unit-staging.sh)
     base_inputs = {"inputs.channel-deps": False, "inputs.staged": False, "inputs.staging": False, "inputs.staging-bootstrap": False,
-                   "inputs.release-package": "openmixer-release", "vars.OMX_RELEASE_UNIT": ""}
+                   "inputs.release-package": "openmixer-release", "vars.OMX_RELEASE_UNIT": "",
+                   "needs.preflight.outputs.deps-release": ""}
     frc = {"inputs.release-package": "freereac-release"}
     cases = [
         ("a pull request into devel", "pull_request", "devel", {}, True),
@@ -194,6 +195,8 @@ for wf in wfs:
         ("a release unit's tag, no channel-deps", "push", "", {"vars.OMX_RELEASE_UNIT": "a=0.1.0,b=0.2.0"}, True),
         ("a release unit's dry run (a dispatch), no channel-deps", "workflow_dispatch", "", {"vars.OMX_RELEASE_UNIT": "a=0.1.0,b=0.2.0"}, True),
         ("a dispatch outside a unit, no channel-deps", "workflow_dispatch", "", {}, False),
+        # a devel tag with the dependency set our hosts packed builds against that set alone (tests/devel-prerelease.sh)
+        ("a devel tag with its dependency set", "push", "", {"inputs.channel-deps": True, "needs.preflight.outputs.deps-release": "devel/v1.0.0-deps"}, False),
     ]
     for name, event, base, inp, want_add in cases:
         ctx = dict(base_inputs, **inp)
