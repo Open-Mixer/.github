@@ -105,6 +105,11 @@ jobs:
       - run: tests/base-fingerprint-image.sh
       - run: tests/v1-not-behind.sh
       - run: tests/same-pass.sh
+      # ESLint 10 needs Node 20.19 or newer: the job names its Node rather than relying on the runner's (a runner image
+      # with its distribution's Node 18 failed on "Invalid regular expression flags"); 22, ci-node.yml's default
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - run: tests/eslint-standard.sh
       - name: The layout check proves itself, then reads this repository
         run: |
