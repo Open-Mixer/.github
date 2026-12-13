@@ -11,7 +11,7 @@ on:
   push:
     branches-ignore: [main, devel, testing, bus]  # bus: the inter-session log, never CI
 jobs:
-  # THE FAST REQUIRED CHECK (docs/operations/2026-12-12-unblock-the-pipeline.md §1 phase B, ops#37): the one job is `fast`, so a
+  # THE FAST REQUIRED CHECK (a PR waits on one quick check, never on the whole suite): the one job is `fast`, so a
   # push posts `forgejo-ci / fast (push)` and the protection waits on it alone. forgejo-ci.sh picks the tier from the ref
   # (ops/lib/ci-tier.sh): the derived fast tier on a PR or lane branch, the full tier on train/* and nightly/*; a tree's GREEN of
   # the same tier is reused
