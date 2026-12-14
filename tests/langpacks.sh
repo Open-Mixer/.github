@@ -9,7 +9,8 @@
 # with Supplements on the base (rpm) or a Depends on its version (deb); the packs install. The meta pack of each language, built by
 # packaging/openmixer-langpacks/build.sh for the fixture owner, installs and pulls the owner's pack. Red arms: a listed
 # language with no catalog, a catalog of an unlisted language, a generated block edited by hand and a spec without
-# its markers are refused by langpacks.py; a meta pack naming an owner whose pack is not there does not install.
+# its markers are refused by langpacks.py; a meta pack naming an owner whose pack is not there does not install. The packs
+# of an owner that is not the spec's Name are named with -n; a pack the naming table renamed carries its upgrade path.
 # Run as root in a container: fedora:44 or fedora:45 with rpm-build, dnf and python3; debian:bookworm or
 # debian:trixie with build-essential, dpkg-dev, debhelper, lintian and python3.
 set -uo pipefail
@@ -81,6 +82,57 @@ if [ "$kind" = deb ]; then
         python3 "$gen" deb --debian "$work/moved/debian" --name omx-fixture-owner --owner omx-fixture-owner \
         --catalogs "$work/moved/catalogs" --languages "$fix/languages.json" --moved fr:1.0.0
 fi
+
+# the packs of a subpackage named with -n: an owner that is not the spec's Name gets absolute pack names
+if [ "$kind" = rpm ]; then
+    cp -r "$fix/owner" "$work/dashn"
+    python3 "$gen" rpm --spec "$work/dashn/omx-fixture-owner.spec" --name omx-fixture-owner-host --base omx-fixture-owner \
+        --owner omx-fixture-owner --catalogs "$work/dashn/catalogs" --languages "$fix/languages.json"
+    f=$work/dashn/omx-fixture-owner.spec
+    grep -qx '%package -n omx-fixture-owner-host-langpack-ca' "$f" &&
+        grep -qx '%description -n omx-fixture-owner-host-langpack-ca' "$f" &&
+        grep -qx '%files -n omx-fixture-owner-host-langpack-ca' "$f" &&
+        grep -qx 'Requires: omx-fixture-owner = %{version}-%{release}' "$f" &&
+        grep -qx 'Supplements: (omx-fixture-owner and langpacks-ca)' "$f" &&
+        ! grep -q '^%package langpack-' "$f"
+    step $? "packs of an owner that is not the spec's Name are %package -n <owner>-langpack-<lang>"
+    if command -v rpmspec >/dev/null; then
+        rpmspec -q --qf '%{name}\n' "$f" 2>/dev/null | grep -qx omx-fixture-owner-host-langpack-es
+        step $? "rpm reads the -n packs by their names"
+    fi
+    python3 "$gen" rpm --check --spec "$f" --name omx-fixture-owner-host --base omx-fixture-owner \
+        --owner omx-fixture-owner --catalogs "$work/dashn/catalogs" --languages "$fix/languages.json"
+    step $? "the -n packs written are current"
+fi
+
+# a pack renamed by the naming table carries its upgrade path for one release, as the table says
+cp -r "$fix/owner" "$work/renamed"
+# shellcheck disable=SC2046
+python3 "$gen" "$kind" $(owner_args "$work/renamed") --languages "$fix/languages.json" --renames "$fix/renames.json"
+if [ "$kind" = rpm ]; then
+    awk '/^%package langpack-ca$/,/^%description/' "$work/renamed/omx-fixture-owner.spec" > "$work/renamed.ca"
+    awk '/^%package langpack-es$/,/^%description/' "$work/renamed/omx-fixture-owner.spec" > "$work/renamed.es"
+    grep -qx 'Obsoletes: omx-fixture-old-langpack-ca < %{version}-%{release}' "$work/renamed.ca" &&
+        grep -qx 'Provides: omx-fixture-old-langpack-ca = %{version}-%{release}' "$work/renamed.ca" &&
+        grep -qx 'Obsoletes: omx-fixture-old-langpack-es < %{version}-%{release}' "$work/renamed.es" &&
+        ! grep -q '^Provides:' "$work/renamed.es" &&
+        [ "$(sed -n 2,3p "$work/renamed.ca")" = "Summary: The ca catalog of omx-fixture-owner's codes
+# the upgrade path from omx-fixture-old-langpack-ca (omx-contract docs/naming.md, rule 6): it goes in the next release" ]
+    step $? "a renamed pack obsoletes and provides its old name, a pack the table says provides nothing only obsoletes it"
+else
+    awk '/^Package: omx-fixture-owner-l10n-ca$/,/^$/' "$work/renamed/debian/control" > "$work/renamed.ca"
+    grep -qx 'Replaces: omx-fixture-old-l10n-ca (<< ${binary:Version})' "$work/renamed.ca" &&
+        grep -qx 'Breaks: omx-fixture-old-l10n-ca (<< ${binary:Version})' "$work/renamed.ca" &&
+        grep -B1 -x 'Description: ca catalog of omx-fixture-owner.s codes' "$work/renamed.ca" | grep -q '^Breaks:' &&
+        ! awk '/^Package: omx-fixture-owner-l10n-es$/,/^$/' "$work/renamed/debian/control" | grep -q '^Breaks:'
+    step $? "a renamed pack replaces and breaks its old name, the others do not"
+fi
+# shellcheck disable=SC2046
+python3 "$gen" "$kind" --check $(owner_args "$work/renamed") --languages "$fix/languages.json" --renames "$fix/renames.json"
+step $? "the upgrade path written is current"
+# shellcheck disable=SC2046
+refused "an upgrade path the table does not name" "is not what langpacks.py writes" \
+    python3 "$gen" "$kind" --check $(owner_args "$work/renamed") --languages "$fix/languages.json"
 
 # ---- the owner's packages, from its own spec or debian/
 mkdir -p "$work/out"

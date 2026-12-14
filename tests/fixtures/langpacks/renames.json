@@ -1,0 +1,11 @@
+{
+ "description": "The renames.packages of tests/langpacks.sh: the packs of omx-fixture-old renamed to omx-fixture-owner's, ca with the whole upgrade path, es without the old name provided.",
+ "renames": {
+  "packages": [
+   {"module": "omx-fixture-owner", "kind": "rpm", "old": "omx-fixture-old-langpack-ca", "new": "omx-fixture-owner-langpack-ca"},
+   {"module": "omx-fixture-owner", "kind": "rpm", "old": "omx-fixture-old-langpack-es", "new": "omx-fixture-owner-langpack-es", "provides": false},
+   {"module": "omx-fixture-owner", "kind": "deb", "old": "omx-fixture-old-l10n-ca", "new": "omx-fixture-owner-l10n-ca"},
+   {"module": "omx-fixture-owner", "kind": "rpm", "old": "omx-fixture-other", "new": "omx-fixture-other-new"}
+  ]
+ }
+}
