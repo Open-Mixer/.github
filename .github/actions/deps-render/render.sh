@@ -8,6 +8,7 @@
 #   render.sh --write [ROOT]      rewrite every floor to what deps.txt says
 #   render.sh --check [ROOT]      refuse when any of them says something else (default)
 #   render.sh --floor NAME [ROOT] print the floor of the dependency whose RPM name is NAME
+#   render.sh --moved [ROOT]      print the relations each files-moved row renders (rpm: and deb: lines)
 #   render.sh --self-test         each drift, planted in each file, must go red
 #
 # packaging/deps.txt, one dependency per line, blank and # lines ignored:
@@ -21,6 +22,14 @@
 # owner's rule is floors only on our packages, and a breaking release declares its own Breaks/Conflicts. It renders
 # `>= floor` and no upper bound: a spec or control file that states a ceiling for it is drift, and --write removes it.
 # Third-party rows keep their floor and ceiling as before.
+# A FILES-MOVED row (Open-Mixer/.github#6) declares that a package of this repository now owns files another package
+# shipped before a version:
+#   moved:  <old rpm name>  <old deb name>  <version>
+# The spec states `Conflicts: <old> < <version>` (Fedora packaging guidelines, Conflicts: files moved between packages;
+# Obsoletes is for a package that is retired, not one that still ships), and debian/control `Breaks: <old> (<< <version>~)`
+# and `Replaces: <old> (<< <version>~)` (Debian policy 7.6.1), on the stanza of the package that took the files: the
+# packager places each line once (packaging is edited, never recreated; --moved prints them), and from then on its
+# version is the row's: --check refuses a missing relation or another version, --write rewrites every version.
 # A versioned requirement in the spec or the control file whose package deps.txt does not list is drift too.
 # A repository with NO packaging/deps.txt renders nothing (the render is skipped), but the floors-only rule still runs
 # on its spec, debian/control and workflow install lines: a ceiling there is refused, naming file, line and package
@@ -34,12 +43,17 @@ DEPS=packaging/deps.txt
 # shellcheck source-path=SCRIPTDIR source=installs.sh
 . "$(dirname "${BASH_SOURCE[0]}")/installs.sh"
 
-load() { # <root>: fills RPM[] DEB[] FLOOR[] CEIL[] VAR[] from deps.txt
-  RPM=(); DEB=(); FLOOR=(); CEIL=(); VAR=()
-  local f="$1/$DEPS" r d v c x
+load() { # <root>: fills RPM[] DEB[] FLOOR[] CEIL[] VAR[], and MVR[] MVD[] MVV[] (the files-moved rows), from deps.txt
+  RPM=(); DEB=(); FLOOR=(); CEIL=(); VAR=(); MVR=(); MVD=(); MVV=()
+  local f="$1/$DEPS" r d v c x y
   [ -f "$f" ] || { echo "deps-render: $f is missing" >&2; return 1; }
-  while read -r r d v c x _; do
+  while read -r r d v c x y; do
     case "$r" in ''|'#'*) continue ;; esac
+    if [ "$r" = moved: ]; then # moved: <old rpm> <old deb> <version>
+      [ -z "$x$y" ] || { echo "deps-render: $DEPS: moved: '$d' takes <rpm name> <deb name> <version> and nothing else" >&2; return 1; }
+      [[ "$c" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "deps-render: $DEPS: moved: '$d' has no numeric version ('$c')" >&2; return 1; }
+      MVR+=("$d"); MVD+=("$v"); MVV+=("$c"); continue
+    fi
     # floor-only: no ceiling, `-`, or the 4th field is already the VARIABLE
     if [ "$c" = - ]; then c=""; elif [ -z "$x" ] && [[ "$c" =~ ^[A-Z_][A-Z0-9_]*$ ]]; then x="$c"; c=""; fi
     [[ "$v" =~ ^[0-9]+(\.[0-9]+)*$ ]] || { echo "deps-render: $DEPS: '$r' has no numeric floor ('$v')" >&2; return 1; }
@@ -51,7 +65,7 @@ load() { # <root>: fills RPM[] DEB[] FLOOR[] CEIL[] VAR[] from deps.txt
     fi
     RPM+=("$r"); DEB+=("$d"); FLOOR+=("$v"); CEIL+=("$c"); VAR+=("${x:-}")
   done < "$f"
-  [ "${#RPM[@]}" -gt 0 ] || { echo "deps-render: $f lists no dependency" >&2; return 1; }
+  [ "${#RPM[@]}" -gt 0 ] || [ "${#MVR[@]}" -gt 0 ] || { echo "deps-render: $f lists no dependency" >&2; return 1; }
 }
 
 esc() { printf '%s' "$1" | sed 's/[.+*?^$\[\]/\\&/g'; }
@@ -64,17 +78,23 @@ wf_files()    { ls "$1"/.github/workflows/*.yml 2>/dev/null || true; }
 spec_names() { grep -E '^(Build)?(Requires|Recommends):' "$1" | grep -oE '[A-Za-z0-9_.+()-]+ *>= *[0-9][0-9.]*' | sed 's/ *>=.*//' || true; }
 # debian/control: a field continues on every following line that starts with white space (comment lines are skipped);
 # ctl_fields prints each dependency field as ONE line, so every reader below sees a dependency wherever it is written
-ctl_fields() { awk '
+DEPF='Build-Depends(-Indep|-Arch)?|Depends|Pre-Depends|Recommends'
+# the fields a files-moved row renders into
+RELF='Breaks|Replaces'
+ctl_fields() { ctl_fields_of "$DEPF" "$1"; }
+ctl_fields_of() { awk -v re="^($1):" '
   /^#/ { next }
   /^[ \t]/ { if (inf) cur = cur " " $0; next }
-  { if (inf) print cur; inf = ($0 ~ /^(Build-Depends(-Indep|-Arch)?|Depends|Pre-Depends|Recommends):/); cur = inf ? $0 : "" }
-  END { if (inf) print cur }' "$1"; }
+  { if (inf) print cur; inf = ($0 ~ re); cur = inf ? $0 : "" }
+  END { if (inf) print cur }' "$2"; }
 # the same field extent for sed -i: runs the sed commands $1 on the header and continuation lines of a dependency field
-ctl_sed() { sed -i -E "/^(Build-Depends(-Indep|-Arch)?|Depends|Pre-Depends|Recommends):/{x;s/.*/1/;x;b r}
+# (ctl_sed_of: of the fields the extended regex $1 names)
+ctl_sed() { ctl_sed_of "$DEPF" "$1"; }
+ctl_sed_of() { sed -i -E "/^($1):/{x;s/.*/1/;x;b r}
 /^[^[:space:]]/{x;s/.*//;x;b}
 x;/1/{x;b r};x;b
 :r
-$1" "$ctl"; }
+$2" "$ctl"; }
 # the Debian floor form is `(>= 1.2.3~)`: the `~` is part of it
 ctl_names()  { ctl_fields "$1" | grep -oE '[a-z0-9.+-]+ \(>= [0-9][0-9.]*~?\)' | sed 's/ .*//' || true; }
 
@@ -219,6 +239,29 @@ run() { # <mode> <root>
       done
       [ "$wseen" = 1 ] || { echo "deps-render: no workflow sets ${VAR[$i]}: v${FLOOR[$i]}" >&2; bad=1; }
     fi
+  done
+  # files-moved rows (.github#6): the spec's Conflicts, the control's Breaks and Replaces, each at the row's version
+  local fld rf
+  [ -f "$ctl" ] && rf="$(ctl_fields_of "$RELF" "$ctl")"
+  for i in "${!MVR[@]}"; do
+    n="${MVR[$i]}"; e="$(esc "$n")"; seen=0
+    for f in $(spec_files "$root"); do
+      if grep -qE "^Conflicts:.*[ ,]$e *< *[0-9]" "$f"; then seen=1
+        if [ "$mode" = write ]; then sed -i -E "/^Conflicts:/ s/([ ,]$e *< *)[0-9][0-9.]*/\1${MVV[$i]}/" "$f"
+        elif grep -E "^Conflicts:" "$f" | grep -E "[ ,]$e *< *[0-9]" | grep -qvE "[ ,]$e *< *${MVV[$i]}( |,|\$)"; then
+          echo "deps-render: $f states Conflicts: $n at a version other than ${MVV[$i]}" >&2; bad=1; fi
+      fi
+    done
+    [ "$seen" = 1 ] || { echo "deps-render: no spec in packaging/ states Conflicts: $n < ${MVV[$i]} ($DEPS: moved:)" >&2; bad=1; }
+    [ -f "$ctl" ] || continue
+    e="$(esc "${MVD[$i]}")"
+    for fld in Breaks Replaces; do
+      if grep -qE "^$fld:.*[ ,]$e \(<< [0-9]" <<<"$rf"; then
+        if [ "$mode" = write ]; then ctl_sed_of "$fld" "s/([ ,]$e \(<< )[0-9][0-9.]*/\1${MVV[$i]}/g"
+        elif grep -E "^$fld:" <<<"$rf" | grep -oE "[ ,]$e \(<< [0-9][0-9.]*~?\)" | sed 's/~//; s/^[ ,]//' | grep -qvxF "${MVD[$i]} (<< ${MVV[$i]})"; then
+          echo "deps-render: debian/control states $fld: ${MVD[$i]} at a version other than ${MVV[$i]}" >&2; bad=1; fi
+      else echo "deps-render: debian/control has no $fld: ${MVD[$i]} (<< ${MVV[$i]}~) ($DEPS: moved:)" >&2; bad=1; fi
+    done
   done
   # a versioned requirement deps.txt does not list
   local names
@@ -416,5 +459,11 @@ case "${1:-}" in
   --floor) name="${2:?--floor needs a dependency name}"; root="${3:-.}"; load "$(cd "$root" && pwd)"
     for i in "${!RPM[@]}"; do [ "${RPM[$i]}" = "$name" ] && { echo "${FLOOR[$i]}"; exit 0; }; done
     echo "deps-render: $DEPS lists no $name" >&2; exit 1 ;;
+  --moved) load "$(cd "${2:-.}" && pwd)"
+    for i in "${!MVR[@]}"; do
+      printf 'rpm: Conflicts: %s < %s\ndeb: Breaks: %s (<< %s~)\ndeb: Replaces: %s (<< %s~)\n' \
+        "${MVR[$i]}" "${MVV[$i]}" "${MVD[$i]}" "${MVV[$i]}" "${MVD[$i]}" "${MVV[$i]}"
+    done
+    exit 0 ;;
 esac
 run "$mode" "$(cd "${1:-.}" && pwd)"
