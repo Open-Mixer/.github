@@ -368,6 +368,38 @@ if [ "${1:-}" = --self-test ]; then
     if run check "$S/c" >/dev/null 2>&1; then echo "SABOTAGE $1: STAYED GREEN"; fail=1; else echo "SABOTAGE $1: red"; fi; }
   sabc recommends-spec-ceiling-listed    packaging/c.spec '$a Recommends: libx-rec < 2'
   sabc recommends-control-ceiling-listed debian/control   '$a Recommends: libx-rec-dev (<< 2~)'
+  # a FILES-MOVED row (Open-Mixer/.github#6): this package now owns files <old> shipped before <version>. The spec
+  # states `Conflicts: <old> < <version>` (Fedora: files moved between packages; Obsoletes is for a retired package),
+  # debian/control `Breaks:` and `Replaces: <old> (<< <version>~)` (Debian policy 7.6.1), each at the row's version
+  mkmv() { rm -rf "$S/m"; mkdir -p "$S/m/packaging" "$S/m/debian"
+    printf '# test\nlib-devel  libx-dev  1.2.0  2\nmoved:  old-contract  old-contract  0.21.0\nmoved:  oldlib  liboldlib0  1.4\n' > "$S/m/$DEPS"
+    printf 'Name: m\nRequires: lib-devel >= 1.2.0\nRequires: lib-devel < 2\nConflicts: old-contract < 0.21.0\n\n%%package -n newlib\nConflicts: oldlib < 1.4\n' > "$S/m/packaging/m.spec"
+    printf 'Source: m\nBuild-Depends: debhelper-compat (= 13), libx-dev (>= 1.2.0~), libx-dev (<< 2~)\n\nPackage: m\nDepends: libx-dev (>= 1.2.0~), libx-dev (<< 2~)\nBreaks: old-contract (<< 0.21.0~)\nReplaces: old-contract (<< 0.21.0~)\n\nPackage: newlib0\nBreaks: foo (<< 1~),\n liboldlib0 (<< 1.4~)\nReplaces: liboldlib0 (<< 1.4~)\n' > "$S/m/debian/control"; }
+  # smv <name> <file> <sed expression> <text the refusal must carry>: red, and red for THAT reason
+  smv() { mkmv; sed -i -E "$3" "$S/m/$2"; local out
+    if out="$(run check "$S/m" 2>&1)"; then echo "SABOTAGE moved $1: STAYED GREEN"; fail=1
+    elif grep -qF -- "$4" <<<"$out"; then echo "SABOTAGE moved $1: red, by name"
+    else echo "SABOTAGE moved $1: red, NOT BY NAME"; echo "    ${out//$'\n'/$'\n    '}"; fail=1; fi; }
+  mkmv
+  if run check "$S/m" >/dev/null 2>&1; then echo "moved: the rendered relations: green"; else echo "moved: the rendered relations: FALSE RED"; fail=1; fi
+  smv spec-version       packaging/m.spec '/^Conflicts: old-contract/ s/0\.21\.0/0.20.0/' 'states Conflicts: old-contract at a version other than 0.21.0'
+  smv spec-gone          packaging/m.spec '/^Conflicts: oldlib/d'                        'no spec in packaging/ states Conflicts: oldlib < 1.4'
+  smv spec-obsoletes     packaging/m.spec 's/^Conflicts: oldlib/Obsoletes: oldlib/'       'no spec in packaging/ states Conflicts: oldlib < 1.4'
+  smv breaks-version     debian/control   '/^Breaks: old-contract/ s/0\.21\.0/0.22.0/'     'debian/control states Breaks: old-contract at a version other than 0.21.0'
+  smv breaks-continued   debian/control   's/^ liboldlib0 \(<< 1\.4~\)/ liboldlib0 (<< 1.3~)/' 'debian/control states Breaks: liboldlib0 at a version other than 1.4'
+  smv replaces-gone      debian/control   '/^Replaces: old-contract/d'                     'debian/control has no Replaces: old-contract (<< 0.21.0~)'
+  smv breaks-gone        debian/control   '/^Breaks: old-contract/d'                       'debian/control has no Breaks: old-contract (<< 0.21.0~)'
+  smv row-no-version     packaging/deps.txt 's/^(moved: +oldlib +liboldlib0) +1\.4/\1 next/' "deps-render: $DEPS: moved: 'oldlib' has no numeric version ('next')"
+  smv row-no-deb-name    packaging/deps.txt 's/^moved: +oldlib +liboldlib0 +1\.4/moved:  oldlib  1.4/' "deps-render: $DEPS: moved: 'oldlib' has no numeric version"
+  smv row-extra-field    packaging/deps.txt 's/^(moved: +oldlib +liboldlib0 +1\.4)/\1 OLD_REF/' "deps-render: $DEPS: moved: 'oldlib' takes <rpm name> <deb name> <version> and nothing else"
+  # --write puts every moved version right from the row, and a second check is green
+  mkmv; sed -i 's/0\.21\.0/0.19.0/' "$S/m/packaging/m.spec" "$S/m/debian/control"; sed -i 's/liboldlib0 (<< 1\.4~)/liboldlib0 (<< 1.2~)/' "$S/m/debian/control"
+  run write "$S/m" >/dev/null 2>&1 || true
+  if run check "$S/m" >/dev/null 2>&1; then echo "moved: WRITE repairs every relation: ok"; else echo "moved: WRITE left drift"; fail=1; fi
+  # --moved prints the relations a row renders, for the packager to place in the receiving package's stanza
+  mkmv
+  if [ "$("$0" --moved "$S/m" 2>&1)" = "$(printf '%s\n' 'rpm: Conflicts: old-contract < 0.21.0' 'deb: Breaks: old-contract (<< 0.21.0~)' 'deb: Replaces: old-contract (<< 0.21.0~)' 'rpm: Conflicts: oldlib < 1.4' 'deb: Breaks: liboldlib0 (<< 1.4~)' 'deb: Replaces: liboldlib0 (<< 1.4~)')" ]
+  then echo "moved: --moved prints the rendered relations"; else echo "moved: --moved printed something else"; "$0" --moved "$S/m" 2>&1 | sed 's/^/    /'; fail=1; fi
   # an OpenMixer package an install line names, undeclared by the packaging (installs.sh), through run check, with
   # deps.txt and without it
   installs_self_test || fail=1
