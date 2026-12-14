@@ -17,9 +17,14 @@ entries) is omx-contract's release gate, `omx-contract translate --check`, never
 The meta packs, openmixer-langpack-<lang> and openmixer-l10n-<lang>, require every listed owner's pack for their
 language: an owner whose pack is not in the channel leaves the meta pack uninstallable, which the channel check reads.
 
-  langpacks.py rpm  --spec <spec> --name <pkg> [--base <pkg>] --owner <dir> --catalogs <dir> --languages <file> [--check]
-  langpacks.py deb  --debian <dir> --name <pkg> [--base <pkg>] --owner <dir> --catalogs <dir> --languages <file> [--check]
+  langpacks.py rpm  --spec <spec> --name <pkg> [--base <pkg>] --owner <dir> --catalogs <dir> --languages <file> [--renames <file>] [--check]
+  langpacks.py deb  --debian <dir> --name <pkg> [--base <pkg>] --owner <dir> --catalogs <dir> --languages <file> [--renames <file>] [--check]
   langpacks.py meta --spec <spec> --debian <dir> --owners <file> --languages <file> [--check]
+
+When <pkg> is not the spec's Name (the packs of a subpackage), the rpm packs are named absolutely: %package -n
+<pkg>-langpack-<lang>, with the matching %description -n and %files -n. <file> of renames is omx-contract's naming table
+(naming/modules.json): a pack its renames.packages renamed carries the upgrade path migrate-names writes for one
+release, rpm Obsoletes and Provides (Obsoletes alone when the row says provides false), deb Replaces and Breaks.
 
 <file> of languages is omx-contract's languages.json; the languages are its "languages" list. <file> of owners holds one
 owner per line, its rpm pack prefix then its deb pack prefix ('#' starts a comment). Exit 0 when current (or written),
@@ -71,37 +76,82 @@ def describe(name, lang):
             "that locale; without it a surface shows the English source sentence." % (name, lang))
 
 
-def rpm_block(name, base, owner, langs):
+UPGRADE = "# the upgrade path from %s (omx-contract docs/naming.md, rule 6): it goes in the next release"
+
+
+def renames_of(path):
+    """the naming table's renamed packages (omx-contract naming/modules.json, renames.packages): {(kind, new): row}"""
+    if not path:
+        return {}
+    try:
+        rows = json.load(open(path)).get("renames", {}).get("packages", [])
+    except (OSError, ValueError) as e:
+        raise Refused("%s: %s" % (path, e))
+    return {(r["kind"], r["new"]): r for r in rows}
+
+
+def rpm_upgrade(pkg, renames):
+    """a renamed pack's upgrade path, as migrate-names writes it: Obsoletes, and Provides unless the row says provides false"""
+    r = renames.get(("rpm", pkg))
+    if not r:
+        return []
+    out = [UPGRADE % r["old"], "Obsoletes: %s < %%{version}-%%{release}" % r["old"]]
+    if r.get("provides", True) is not False:
+        out.append("Provides: %s = %%{version}-%%{release}" % r["old"])
+    return out
+
+
+def spec_name(spec):
+    for line in open(spec).read().split("\n%changelog")[0].split("\n"):
+        if line.startswith("Name:"):
+            return line.split(":", 1)[1].strip()
+    return None
+
+
+def rpm_block(name, base, owner, langs, spec_name=None, renames=None):
+    """the packs of `name`; relative to the spec's Name when they are its packs, by -n when the owner is a subpackage"""
     out = []
     for lang in langs:
+        pkg = "%s-langpack-%s" % (name, lang)
+        sub = "langpack-%s" % lang if spec_name in (None, name) else "-n %s" % pkg
         out += [
-            "%%package langpack-%s" % lang,
+            "%%package %s" % sub,
             "Summary: The %s catalog of %s's codes" % (lang, name),
+        ] + rpm_upgrade(pkg, renames or {}) + [
             "BuildArch: noarch",
             "Requires: %s = %%{version}-%%{release}" % base,
             "Supplements: (%s and langpacks-%s)" % (base, lang),
             "",
-            "%%description langpack-%s" % lang,
+            "%%description %s" % sub,
         ] + textwrap.wrap(describe(name, lang), 79) + [
             "",
-            "%%files langpack-%s" % lang,
+            "%%files %s" % sub,
             "%%{_datadir}/%s/catalogs/%s.json" % (owner, lang),
             "",
         ]
     return out
 
 
-def deb_block(name, base, langs, moved):
+def deb_block(name, base, langs, moved, renames=None):
     out = []
     for lang in langs:
+        pkg = "%s-l10n-%s" % (name, lang)
         out += [
-            "Package: %s-l10n-%s" % (name, lang),
+            "Package: %s" % pkg,
             "Section: localization",
             "Architecture: all",
             "Depends: %s (= ${source:Version}), ${misc:Depends}" % base,
         ]
         if lang in moved:
             out += ["Breaks: %s (<< %s~)" % (base, moved[lang]), "Replaces: %s (<< %s~)" % (base, moved[lang])]
+        r = (renames or {}).get(("deb", pkg))
+        if r:
+            # a renamed pack's upgrade path, as migrate-names writes it; one field each when the language moved too
+            old = "%s (<< ${binary:Version})" % r["old"]
+            if lang in moved:
+                out = out[:-2] + [UPGRADE % r["old"], out[-2] + ", " + old, out[-1] + ", " + old]
+            else:
+                out += [UPGRADE % r["old"], "Replaces: " + old, "Breaks: " + old]
         out += [
             "Description: %s catalog of %s's codes" % (lang, name),
         ] + [" " + line for line in textwrap.wrap(describe(name, lang), 78)] + [
@@ -234,6 +284,8 @@ def main(argv):
     ap.add_argument("--owners")
     ap.add_argument("--languages", required=True)
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--renames", metavar="FILE",
+                    help="omx-contract's naming table (naming/modules.json): a pack it renamed carries its upgrade path")
     ap.add_argument("--moved", action="append", default=[], metavar="LANG:VERSION",
                     help="a language whose catalog <base> carried before VERSION, the first release with its pack")
     a = ap.parse_args(argv)
@@ -254,7 +306,7 @@ def main(argv):
         langs = catalogs_for(a.catalogs, langs)
         base = a.base or a.name
         if a.kind == "rpm":
-            files.splice(a.spec, rpm_block(a.name, base, a.owner, langs))
+            files.splice(a.spec, rpm_block(a.name, base, a.owner, langs, spec_name(a.spec), renames_of(a.renames)))
         else:
             moved = {}
             for m in a.moved:
@@ -262,7 +314,7 @@ def main(argv):
                 if lang not in langs or not version:
                     raise Refused("--moved %s: a listed language and the first version with its pack" % m)
                 moved[lang] = version
-            files.splice(os.path.join(a.debian, "control"), deb_block(a.name, base, langs, moved))
+            files.splice(os.path.join(a.debian, "control"), deb_block(a.name, base, langs, moved, renames_of(a.renames)))
             deb_files(files, a.debian, a.name, langs,
                       {lang: "usr/share/%s/catalogs/%s.json\n" % (a.owner, lang) for lang in langs})
         return files.done()

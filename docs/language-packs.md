@@ -39,6 +39,13 @@ none for English (the English sentence is the vocabulary's `text.en`).
    The deb run also writes each pack's `.install` and `.lintian-overrides`. `--moved` marks a language whose catalog
    the base package carried before: its pack Breaks and Replaces `<base> (<< <version>~)`.
 
+   When `<name>` is not the spec's `Name` (the packs belong to a subpackage, `omx-clap-host` in the spec of
+   `omx-clap`), the rpm packs are written by their whole names: `%package -n <name>-langpack-<lang>`, with the
+   matching `%description -n` and `%files -n`. `--renames <omx-contract's naming/modules.json>` gives each pack the
+   naming table renamed its upgrade path for one release, as `omx-contract migrate-names` writes it: rpm Obsoletes and
+   Provides of the old name (Obsoletes alone when the row says `provides: false`), deb Replaces and Breaks. In CI the
+   action reads the table installed beside omx-contract's CLI (input `renames`, default `installed`).
+
 3. Take the catalogs out of the base package (`%files` keeps `%dir %{_datadir}/<owner>/catalogs`; the base's
    `.install` names no catalog).
 

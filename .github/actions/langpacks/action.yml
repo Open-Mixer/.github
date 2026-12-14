@@ -66,6 +66,13 @@ inputs:
     description: Space-separated <lang>:<version> of languages whose catalog the base carried before <version>
     required: false
     default: ''
+  renames:
+    description: >-
+      omx-contract's naming table, whose renames.packages give a renamed pack its upgrade path (rpm Obsoletes and
+      Provides, deb Replaces and Breaks, for one release); `installed` (the default) reads the table installed beside
+      omx-contract's CLI (pkg-config --variable=clidir omx-contract) when it is there, '' reads none
+    required: false
+    default: installed
   languages:
     description: omx-contract's language list
     required: false
@@ -140,6 +147,7 @@ runs:
         DEBIAN: ${{ inputs.debian }}
         MOVED: ${{ inputs.moved }}
         LANGUAGES: ${{ inputs.languages }}
+        RENAMES: ${{ inputs.renames }}
         GATE: ${{ inputs.gate }}
         FILL: ${{ inputs.fill }}
         FILL_COMMAND: ${{ inputs.fill-command }}
@@ -162,6 +170,11 @@ runs:
         gen=$GITHUB_ACTION_PATH/langpacks.py
         args=(--name "$NAME" --owner "$OWNER" --catalogs "$CATALOGS" --languages "$LANGUAGES" --check)
         [ -z "$BASE" ] || args+=(--base "$BASE")
+        if [ "$RENAMES" = installed ]; then
+          RENAMES=$(pkg-config --variable=clidir omx-contract 2>/dev/null || true)/naming/modules.json
+          [ -f "$RENAMES" ] || RENAMES=
+        fi
+        [ -z "$RENAMES" ] || args+=(--renames "$RENAMES")
         [ -n "$SPEC$DEBIAN" ] || { echo "::error::langpacks: neither a spec nor a debian directory to hold" >&2; exit 1; }
         [ -z "$SPEC" ] || python3 "$gen" rpm --spec "$SPEC" "${args[@]}"
         if [ -n "$DEBIAN" ]; then
