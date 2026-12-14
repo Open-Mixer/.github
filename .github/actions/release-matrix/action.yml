@@ -42,9 +42,9 @@ inputs:
     default: Open-Mixer/open-mixer.github.io
   token:
     description: with catch-up, a token that reads the channel repository (PAGES_TOKEN)
+    default: ''
   channel-url:
     description: "with catch-up and no channel repository (Pages retired, owner 2026-12-11): where the channel is served, its <kind>/cells.tsv read over HTTPS with no token (https://pkg.0cs.lan)"
-    default: ''
     default: ''
 
 outputs:
