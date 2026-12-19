@@ -186,6 +186,21 @@ for wf in build-rpm.yml build-deb.yml; do
 done
 ok "build-rpm.yml, build-deb.yml: the prerelease needs the whole build green, the build reads the set alone, no live wait; the report needs every build, runs on our runner whatever the result, and says red unless all is green"
 
+# --- the action: rpm and deb run in the build's container, which lacks gh, createrepo_c and dpkg-scanpackages (TOOLS-MARK) ---
+act_check() { # <action.yml>: 0 when the tools step precedes the run step for rpm and deb
+  python3 -I - "$1" <<'PY'
+import sys, yaml
+st = yaml.safe_load(open(sys.argv[1]))["runs"]["steps"]
+run = [i for i, x in enumerate(st) if x.get("id") == "run"][0]
+tools = [x for x in st[:run] if "gh" in x.get("run", "") and "createrepo_c" in x.get("run", "") and "dpkg-dev" in x.get("run", "")]
+assert tools, "no step installs gh, createrepo_c and dpkg-dev before the set is read"
+assert "inputs.mode == 'rpm'" in tools[0]["if"] and "inputs.mode == 'deb'" in tools[0]["if"], "the tools step does not run for rpm and deb"
+assert "dnf install" in tools[0]["run"] and "apt-get install" in tools[0]["run"], "the tools step does not install on Fedora and Debian"
+PY
+}
+act_check "$deps/action.yml" >/dev/null 2>&1 || { act_check "$deps/action.yml"; fail "devel-deps: the tools step (TOOLS-MARK)"; }
+ok "devel-deps: rpm and deb install gh and the repository tool in the build's container before reading the set (TOOLS-MARK)"
+
 # --- sabotage: each guard removed goes red ---
 sab() { # <name> <file> <sed expression> <command that must now go wrong>
   cp "$2" "$work/sab"; sed -i "$3" "$work/sab"; ! cmp -s "$2" "$work/sab" || fail "sabotage $1 changed nothing"
@@ -207,10 +222,16 @@ sab EMPTY-SET-MARK "$deps/deps-set.sh" 's/ \&\& \[ -z "\$(tar -tf "\$d\/deps.tar
 r40rpm=("$work"/r40/*.rpm); emptyset "${r40rpm[0]}"; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64 || fail "SABOTAGE EMPTY-SET-MARK: a set holding a file with no checksum line is still refused"
 sab EMPTY-SET-MARK-off "$deps/deps-set.sh" 's/^if ! grep -qvE .*; then$/if false; then/'
 emptyset ''; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64 && fail "SABOTAGE EMPTY-SET-MARK-off: the empty set still passes"
+python3 -I - "$deps/action.yml" "$work/sab-act.yml" <<'PY'
+import sys, yaml
+d = yaml.safe_load(open(sys.argv[1])); d["runs"]["steps"] = [x for x in d["runs"]["steps"] if "createrepo_c" not in x.get("run", "")]
+yaml.safe_dump(d, open(sys.argv[2], "w"))
+PY
+act_check "$work/sab-act.yml" >/dev/null 2>&1 && fail "SABOTAGE TOOLS-MARK: an action without the tools step passed"
 cp "$root/.github/workflows/build-rpm.yml" "$work/sab.yml"; sed -i "s/ \&\& needs.build.result == 'success' \&\& inputs.publish \&\& github.event_name == 'push' \&\& startsWith(github.ref, 'refs\/tags\/v')/ \&\& inputs.publish/" "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-rpm.yml" "$work/sab.yml" || fail "sabotage build-green changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE build-green: a prerelease without the whole build green passed"
 cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i '/^  report:$/,/^    steps:/s/    if: \${{ !cancelled() \&\& /    if: ${{ /' "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage report-not-cancelled changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE report-not-cancelled: a report that a red build skips passed"
-ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK (both ways) and the build-green condition each removed go red"
+ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK (both ways), TOOLS-MARK and the build-green condition each removed go red"
