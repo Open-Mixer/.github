@@ -3,7 +3,8 @@
 # Audinux's DISTRHO-Ports (Fedora has it only from the ycollet/audinux copr), built from the same commit with its
 # submodules (make-source.sh, as .github/pins.txt pins it), with one patch of ours: juced's parameter thread updates
 # only parameters still alive, so DrumSynth and the other juced ports no longer abort when an instance is freed with
-# changes queued (Open-Mixer/plugin-qualify#15). 1.1.0-4.1.omx sorts above the copr's 1.1.0-4.
+# changes queued (Open-Mixer/plugin-qualify#15). The patch is upstream's pull request DISTRHO/DISTRHO-Ports#142: drop
+# it when that merges. 1.1.0-4.2.omx sorts above the copr's 1.1.0-4.
 
 # Status: active
 # Tag: Guitar, Equalizer, Convolution, Amp Simul, Overdrive
@@ -14,7 +15,7 @@
 
 Name: DISTRHO-Ports
 Version: 1.1.0
-Release: 4.1.omx%{?dist}
+Release: 4.2.omx%{?dist}
 Summary: A set of LV2 plugins
 License: GPL-2.0-or-later
 URL: https://github.com/DISTRHO/DISTRHO-Ports
@@ -25,7 +26,7 @@ Distribution: Audinux
 
 # made by make-source.sh from the commit above, with its submodules (JUCE), not a download
 Source0: %{name}-%{commit0}.tar.gz
-# Open-Mixer/plugin-qualify#15
+# DISTRHO/DISTRHO-Ports#142, Open-Mixer/plugin-qualify#15
 Patch0:  DISTRHO-Ports-juced-live-parameters.patch
 
 BuildRequires: gcc gcc-c++
@@ -77,6 +78,8 @@ export CXXFLAGS="-fpermissive $CXXFLAGS"
 %{_libdir}/vst3/*
 
 %changelog
+* Wed Dec 09 2026 Pau Aliagas <linuxnow@gmail.com> - 1.1.0-4.2.omx
+- the juced patch is the commit of upstream pull request #142 (format-patch, header naming it); no source change
 * Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 1.1.0-4.1.omx
 - juced: the parameter thread updates only parameters still alive (DrumSynth no longer aborts)
 
