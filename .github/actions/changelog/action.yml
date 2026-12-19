@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 name: changelog
-description: Write the release notes of a tag from the git history since the previous tag
+description: Write the release notes of a tag, the short summary its tree's top changelog entry holds
 
-# Git history is the changelog; no CHANGELOG.md is kept (docs/packaging-changelog.md). mode notes writes the
-# commit subjects between the previous tag and the tag as the GitHub release notes. The caller has checked
-# the repository out with fetch-depth: 0 so the tags and history are there. The old mode check (CHANGELOG.md
-# against the spec and debian/changelog) is gone and refuses with an error.
+# The notes of a release are a short human summary: what the release is for and what a user notices, no commit list
+# and no compare link (owner ruling 2026-12-03, #394; docs/packaging-changelog.md). mode notes writes the top entry of
+# the changelog the tag's tree carries (the spec's %changelog, debian/changelog or CHANGELOG.md, see
+# source), one plain paragraph per bullet, and fails, naming the file, on an entry with no bullet or over the bound
+# (changelog.sh MAX_BULLETS, 10). It is read from the tag's commit, never the working tree, which a build rewrites; the
+# caller has fetched the tag.
+# The old mode check (CHANGELOG.md against the spec and debian/changelog) is gone and refuses with an error.
 
 inputs:
   mode:
@@ -16,8 +19,11 @@ inputs:
     description: the checkout
     default: .
   tag:
-    description: release tag; empty means HEAD
+    description: release tag, whose tree the summary is read from; empty means HEAD
     default: ''
+  source:
+    description: 'the changelog the summary is taken from: auto (the spec, else debian/changelog, else CHANGELOG.md), spec, deb, md, or a path in the tree'
+    default: auto
   spec:
     description: ignored, kept so existing callers still validate
     default: ''
@@ -34,11 +40,12 @@ runs:
         TREE: ${{ inputs.tree }}
         TAG: ${{ inputs.tag }}
         NOTES: ${{ inputs.notes-file }}
+        SOURCE: ${{ inputs.source }}
       run: |
         set -euo pipefail
         case "$MODE" in
           notes)
-            "$GITHUB_ACTION_PATH/changelog.sh" notes -C "$TREE" "${TAG:-HEAD}" > "$NOTES"
+            "$GITHUB_ACTION_PATH/changelog.sh" summary -C "$TREE" -s "$SOURCE" "${TAG:-HEAD}" > "$NOTES" || { echo "::error::no release summary for ${TAG:-HEAD}: the reason is above"; exit 1; }
             cat "$NOTES"
             ;;
           *) echo "::error::mode is notes, not $MODE: the CHANGELOG.md check was removed, git history is the changelog"; exit 1 ;;

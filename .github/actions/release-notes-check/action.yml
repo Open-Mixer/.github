@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: release-notes-check
+description: Fail when a workflow makes a GitHub release whose notes are not the changelog summary
+
+# The notes of a release are the short human summary the changelog action writes from the tag's top changelog entry
+# (#394, docs/packaging-changelog.md): no --generate-notes, no notes from git log, no inline --notes, and every
+# gh release create/edit or release action reads the changelog action's notes file. check.py names each finding.
+
+inputs:
+  root:
+    description: the checkout whose .github/workflows and .github/actions are read
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Every release's notes are the changelog summary
+      shell: bash
+      env:
+        ROOT: ${{ inputs.root }}
+      run: python3 "$GITHUB_ACTION_PATH/check.py" "$ROOT"
