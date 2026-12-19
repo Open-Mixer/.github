@@ -1,0 +1,5 @@
+openmixer-devel (1-1) unstable; urgency=medium
+
+  * The one development package list as a meta-package (Open-Mixer/.github#466).
+
+ -- Pau Aliagas <linuxnow@gmail.com>  Tue, 08 Dec 2026 18:00:00 +0000
