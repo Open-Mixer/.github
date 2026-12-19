@@ -11,7 +11,9 @@
 #     (tampered) and an rpm not signed by a pinned key are REFUSED and nothing is configured; a good set is configured;
 #   - the workflows: the devel-prerelease job needs the whole build green (a failed cell attaches nothing), the build reads
 #     the set and never add-openmixer with one, and the live wait on pkg.0cs.lan never runs for a devel tag.
-# Sabotage: each guard (VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, the build-green condition) removed goes red.
+#   - deps-set: the empty set (no checksum line, no file: a tag with no channel dependency) configures nothing and exits 0;
+#     a file with no checksum line is REFUSED (EMPTY-SET-MARK).
+# Sabotage: each guard (VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK both ways, the build-green condition) removed goes red.
 #
 #   devel-prerelease.sh
 set -euo pipefail
@@ -137,6 +139,24 @@ ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a dependency signed by another key 
 [ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "a foreign-signed set configured a repository"
 ok "deps-set: an rpm not signed by a pinned key is REFUSED, nothing configured (SIGNED-MARK)"
 
+emptyset() { # <tar member or empty>: the set with no checksum line, deps.tar holding that file or nothing
+  reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d"; touch "$d/.draft"
+  printf '# the empty set: no package of our channel is a build dependency of v0.40.0\n' > "$d/SHA256SUMS"
+  if [ -n "$1" ]; then (cd "$(dirname "$1")" && tar -cf "$d/deps.tar" -- "$(basename "$1")"); else tar -cf "$d/deps.tar" -T /dev/null; fi
+}
+rm -f "$work/etc/yum.repos.d/omx-deps.repo" "$work/etc/apt/sources.list.d/omx-deps.list"
+for k in "rpm 45 x86_64" "rpm 45 aarch64" "deb trixie amd64" "deb trixie arm64"; do
+  emptyset ''
+  # shellcheck disable=SC2086 # the cell's three words
+  ds ${k%% *} devel/v0.40.0-deps ${k#* } || fail "the empty set was refused for $k: $(cat "$work/msg")"
+  grep -q 'nothing to configure' "$work/msg" || fail "the empty set did not say so for $k: $(cat "$work/msg")"
+done
+[ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] && [ ! -e "$work/etc/apt/sources.list.d/omx-deps.list" ] || fail "the empty set configured a repository"
+r40rpm=("$work"/r40/*.rpm); emptyset "${r40rpm[0]}"
+ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a set with a file but no checksum line was accepted"
+[ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "a set with a file but no checksum line configured a repository"
+ok "deps-set: the empty set (no checksum line, no file) configures nothing and exits 0 in every cell; a file with no checksum line is REFUSED (EMPTY-SET-MARK)"
+
 # --- the workflows ---
 wf_check() { # <workflow file>: 0 when the wiring holds
   python3 -I - "$1" <<'PY'
@@ -182,10 +202,15 @@ debset() { reset; local d=$GHSTATE/devel%v0.40.0-deps s=$work/debsrc; mkdir -p "
   (cd "$s" && sha256sum -- *.deb > "$d/SHA256SUMS"); printf 'x' >> "$s/omx-t_0.40.0-1_trixie_amd64.deb"; (cd "$s" && tar -cf "$d/deps.tar" -- *.deb); }
 debset; ds deb devel/v0.40.0-deps trixie amd64 && fail "a tampered deb was configured"
 debset; DEPS=$work/sab ds deb devel/v0.40.0-deps trixie amd64 || fail "SABOTAGE SUMS-MARK: still refused: $(cat "$work/msg")"
+# shellcheck disable=SC2016 # the sed expression names the script's own $d
+sab EMPTY-SET-MARK "$deps/deps-set.sh" 's/ \&\& \[ -z "\$(tar -tf "\$d\/deps.tar" 2>\/dev\/null)" \]; then/; then/'
+r40rpm=("$work"/r40/*.rpm); emptyset "${r40rpm[0]}"; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64 || fail "SABOTAGE EMPTY-SET-MARK: a set holding a file with no checksum line is still refused"
+sab EMPTY-SET-MARK-off "$deps/deps-set.sh" 's/^if ! grep -qvE .*; then$/if false; then/'
+emptyset ''; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64 && fail "SABOTAGE EMPTY-SET-MARK-off: the empty set still passes"
 cp "$root/.github/workflows/build-rpm.yml" "$work/sab.yml"; sed -i "s/ \&\& needs.build.result == 'success' \&\& inputs.publish \&\& github.event_name == 'push' \&\& startsWith(github.ref, 'refs\/tags\/v')/ \&\& inputs.publish/" "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-rpm.yml" "$work/sab.yml" || fail "sabotage build-green changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE build-green: a prerelease without the whole build green passed"
 cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i '/^  report:$/,/^    steps:/s/    if: \${{ !cancelled() \&\& /    if: ${{ /' "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage report-not-cancelled changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE report-not-cancelled: a report that a red build skips passed"
-ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK and the build-green condition each removed go red"
+ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK (both ways) and the build-green condition each removed go red"

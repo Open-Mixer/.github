@@ -38,7 +38,15 @@ rm -rf "$d"; mkdir -p "$d"
 # the set is two assets (deps.tar, SHA256SUMS), so packing it costs our hosts three GitHub writes, not one per file
 gh release download "$rel" -R "$GH_REPO" -D "$d" -p deps.tar -p SHA256SUMS ||
   { echo "::error::deps-set: the set $rel was not downloaded"; exit 2; }
-[ -s "$d/SHA256SUMS" ] && [ -s "$d/deps.tar" ] || { echo "::error::REFUSED deps-set: $rel lacks deps.tar or SHA256SUMS; nothing configured"; exit 1; }
+[ -f "$d/SHA256SUMS" ] && [ -s "$d/deps.tar" ] || { echo "::error::REFUSED deps-set: $rel lacks deps.tar or SHA256SUMS; nothing configured"; exit 1; }
+# EMPTY-SET-MARK (owner 2026-12-19): a tag with no package of our channel among its build dependencies (a bottom layer,
+# omx-contract) still gets its set, so the devel hand-off and the report run for it: SHA256SUMS holds no checksum line
+# and deps.tar no file. That set configures nothing and exits 0; a checksum line or a file in either is a set and is judged.
+if ! grep -qvE '^[[:space:]]*(#|$)' "$d/SHA256SUMS" && [ -z "$(tar -tf "$d/deps.tar" 2>/dev/null)" ]; then
+  echo "deps-set: $rel is the empty set: no package of our channel is a build dependency; nothing to configure for $cmd $rel_a/$arch"
+  rm -rf "$d"; exit 0
+fi
+[ -s "$d/SHA256SUMS" ] || { echo "::error::REFUSED deps-set: $rel has no checksum line but deps.tar holds files; nothing configured"; exit 1; }
 if [ "$cmd" = rpm ]; then pats=("*.fc$rel_a.$arch.rpm" "*.fc$rel_a.noarch.rpm"); else pats=("*_${rel_a}_$arch.deb" "*_${rel_a}_all.deb"); fi
 tar -xf "$d/deps.tar" -C "$d" --no-same-owner --no-wildcards-match-slash --wildcards "${pats[@]}" 2>/dev/null || true
 rm -f "$d/deps.tar"
