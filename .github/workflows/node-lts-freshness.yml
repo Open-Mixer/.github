@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+# openmixer-node holds the official Node binary, so a Node security release is a release of ours. Weekly, compare the
+# packaged version (the linux-x64 pin of packaging/node/SHA256SUMS in the consumer) with the newest release of its LTS
+# line on nodejs.org; when they differ, open ONE issue in the consumer naming both (tools/node-lts-freshness.sh).
+# tests/node-lts-freshness.sh holds the comparison.
+name: node-lts-freshness
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: repository that packages Node (default, the repository variable NODE_PACKAGING_REPO)
+        required: false
+permissions:
+  contents: read
+  issues: write
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      REPO: ${{ inputs.repo || vars.NODE_PACKAGING_REPO }}
+      GH_TOKEN: ${{ secrets.NODE_FRESHNESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare the packaged Node with the newest of its LTS line
+        run: |
+          set -o pipefail
+          [ -n "$REPO" ] && [ -n "$GH_TOKEN" ] || { echo 'NODE_PACKAGING_REPO (variable) and NODE_FRESHNESS_TOKEN (secret) must both be set' >&2; exit 2; }
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github.raw' "https://api.github.com/repos/$REPO/contents/packaging/node/SHA256SUMS" -o SHA256SUMS
+          curl -fsS https://nodejs.org/dist/index.json -o index.json
+          rc=0; out=$(tools/node-lts-freshness.sh SHA256SUMS index.json) || rc=$?
+          echo "$out"
+          [ "$rc" -le 1 ] || exit "$rc"
+          [ "$rc" = 1 ] || exit 0
+          title="openmixer-node: a newer Node of the same LTS line is out ($out)"
+          if [ -z "$(gh issue list -R "$REPO" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')" ]; then
+            gh issue create -R "$REPO" -t "$title" -b "The workflow node-lts-freshness found openmixer-node behind its LTS line: $out. Update packaging/node/SHA256SUMS and .node-version from nodejs.org's signed SHASUMS256.txt and release openmixer-node."
+          fi
