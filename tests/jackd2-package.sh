@@ -48,6 +48,11 @@ check "the workflow gives jackd room in /dev/shm" test "$(grep -c -- '--shm-size
 check "the workflow builds fc45 RPMs" grep -q "releases: '\[\"45\"\]'" "$wf"
 check "every cell, DEB and RPM, runs the leak check" test "$(grep -c 'packaging/jackd2/check.sh 200' "$wf")" = 2
 check "nothing publishes before the proof" test "$(grep -c 'needs: \[plan, build, proof\]' "$wf")" = 2 -a "$(grep -c 'needs: \[plan-rpm, build-rpm, proof\]' "$wf")" = 2
+# ONE TAG, ONE KIND (a jackd2-* tag rebuilt and re-published the served DEBs beside the first RPMs: a published version
+# is never rebuilt with new bytes): jackd2-rpm-* publishes the RPMs only, any other jackd2-* tag the DEBs only
+job_if() { awk -v j="  $1:" '$0 == j {f = 1; next} f && /^    if: / {sub(/^    if: /, ""); print; exit}' "$wf"; }
+check "a jackd2-rpm-* tag publishes the RPMs" sh -c 'case "$1" in *"startsWith(github.ref, '"'"'refs/tags/jackd2-rpm-'"'"')"*) ;; *) exit 1 ;; esac; case "$1" in *"!startsWith"*) exit 1 ;; esac' _ "$(job_if publish-rpm)"
+check "  ... and never the DEBs" sh -c 'case "$1" in *"!startsWith(github.ref, '"'"'refs/tags/jackd2-rpm-'"'"')"*) ;; *) exit 1 ;; esac' _ "$(job_if publish)"
 check "the README says the pin goes away with the patch" grep -q 'preferences.d/openmixer-jackd2' "$pkg/README.md"
 
 # make-spec.sh over a local copy of Fedora's packaging: the patch is one more Patch, the Release <n>.omx1, a changelog
