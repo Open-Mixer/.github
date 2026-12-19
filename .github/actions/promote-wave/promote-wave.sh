@@ -154,6 +154,16 @@ keys() {
                echo "$n $v"; [ -z "$s" ] || echo "${s%% *} $v" ;;
     esac
 }
+# THE LINE IS SEEDS, NEVER THE FINAL LIST (owner 2026-12-04: package sets are derived from package dependencies; 2026-12-09:
+# omx-panel 0.18.0 reached staging without the omx-dsp-wasm it Requires): into staging, PROMOTE_PACKAGES grows by every package
+# of the wave the seeds need (closure.py, read from the wave's and staging's own metadata) that staging does not already
+# satisfy, at the wave's version; the expanded set is printed, and is what moves
+if [ -n "${PROMOTE_PACKAGES:-}" ] && [ "$to" = staging ]; then
+    # a seed name only the other kind holds matches nothing here and adds nothing; it is judged by unselected() below
+    expanded=$(python3 -I "$here/closure.py" closure "$kind" "$src" "$dst" ${PROMOTE_PACKAGES}) || die "the dependency closure of '$PROMOTE_PACKAGES' could not be read: nothing was promoted"
+    PROMOTE_PACKAGES=$(echo $expanded)
+    echo "promote-wave: the closure of the line is: $PROMOTE_PACKAGES"
+fi
 sel=" ${PROMOTE_PACKAGES:-} " keep=" ${PROMOTE_KEEP_STAGING:-} "
 for k in ${PROMOTE_KEEP_STAGING:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+=[A-Za-z0-9.+~_-]+$ ]] || die "keep-staging '$k' is not <name>=<version>"; done
 for k in ${PROMOTE_PACKAGES:-}; do [[ $k =~ ^[A-Za-z0-9.+_-]+$ ]] || die "packages '$k' is not a package name"; done
@@ -335,6 +345,16 @@ done
 for f in "${pkgs[@]}" ${recs[@]+"${recs[@]}"}; do
     cmp -s "$src/$f" "$dst/$f" || die "$dst_rel/$f is not the bytes of $rel/$f after the promotion"
 done
+# THE TARGET RESOLVES: after the copy (a dry run's pulled copy included) every Requires (Depends) of one of our packages in
+# staging is satisfied by staging itself; one that is not makes the run red, naming the package and the missing dependency
+# (closure.py check). Nothing is pushed after this line fails: the push steps follow this step
+if [ "$to" = staging ]; then
+    if ! res=$(python3 -I "$here/closure.py" check "$kind" "$dst" "$src"); then
+        printf '%s\n' "$res" >&2
+        die "$dst_rel does not resolve after the promotion (a package Requires what staging does not serve): nothing is pushed"
+    fi
+    echo "promote-wave: $dst_rel resolves: every dependency of our packages is served by it"
+fi
 what=$rel more=''
 [ -z "${PROMOTE_PACKAGES:-}" ] || what="$rel ($PROMOTE_PACKAGES)"
 [ "${#superseded[@]}" = 0 ] || more=", ${#superseded[@]} superseded by staging's own build"
