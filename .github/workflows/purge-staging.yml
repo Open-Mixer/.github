@@ -24,6 +24,9 @@ name: Purge the staging channel
 #
 #   gh workflow run purge-staging.yml -R Open-Mixer/.github -f reason=drop-foo-2 -f drop=foo@2,libfoo@2
 #
+# The production form of the drop (tree: production of the action) is not dispatched from here: a dispatch never
+# publishes. drop-production.yml runs it, the removal on a tag and the dry run on a dispatch.
+#
 # Secrets (organisation secrets, as the publish uses them): OPENMIXER_PACKAGES_SIGNING_KEY, PAGES_TOKEN, SITE_GPG_KEY, and
 # RPM_GPG_KEY with RPM_GPG_PASSPHRASE are no longer read (declared optional so a caller that still passes them does not fail); the index carries one signature.
 
