@@ -36,6 +36,21 @@ outputs:
 runs:
   using: composite
   steps:
+    # TOOLS-MARK (omx-contract v0.29.3, run 50411601438 attempt 3: "gh: command not found" in every cell): rpm and deb run
+    # inside the build's own container (fedora, debian), which carries neither gh (the set's download) nor the tool that
+    # makes the set a repository (createrepo_c, dpkg-scanpackages). They are installed here when absent; find runs on the
+    # runner, which has gh.
+    - if: inputs.mode == 'rpm' || inputs.mode == 'deb'
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        if [ "$MODE" = rpm ]; then need=(gh createrepo_c); have() { command -v "$1" >/dev/null; }; else need=(gh dpkg-dev); have() { if [ "$1" = dpkg-dev ]; then command -v dpkg-scanpackages >/dev/null; else command -v "$1" >/dev/null; fi; }; fi
+        miss=(); for p in "${need[@]}"; do have "$p" || miss+=("$p"); done
+        [ "${#miss[@]}" -gt 0 ] || exit 0
+        if command -v dnf >/dev/null; then dnf install -y -q --setopt=install_weak_deps=False "${miss[@]}"
+        else apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates "${miss[@]}"; fi
     - id: run
       shell: bash
       env:
