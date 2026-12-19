@@ -7,7 +7,8 @@ description: Fail when a commit of the pull request has the wrong author or comm
 # says verified. A committer of linuxnow@gmail.com is GitHub's bad_email: the signature stands and reads unverified.
 # EVERY commit of the range base..head is read (never only the head): the author and committer emails from git, and
 # .commit.verification.verified from the GitHub API with the workflow token. There is no bypass list and no bot
-# exception. The expected emails are these two inputs, the one place they are written; they reach the script through
+# exception. On a fork (input fork) only the commits authored by us are judged, every other author's are upstream's and
+# ignored (owner ruling 2026-12-09); no list. The expected emails are these two inputs, the one place they are written; they reach the script through
 # the environment, and an empty value (a caller workflow that sets none) means the defaults below, which the script reads
 # from this file.
 # The range is the commits the pull request adds to the base branch AS IT IS NOW (origin/<base>..HEAD): a base that
@@ -40,6 +41,9 @@ inputs:
   upstream-url:
     description: the fork's upstream URL (exact line of ../upstream-exempt/upstream-allowed.txt); its own commits are exempt from this check. Empty, no exemption
     default: ''
+  fork:
+    description: 'true on a fork carrying upstream history (merge-repos.txt signed=upstream): only commits authored by us are judged, other authors are ignored. Empty, every commit is judged'
+    default: ''
 
 runs:
   using: composite
@@ -57,8 +61,9 @@ runs:
         COMMITTER_EMAIL: ${{ inputs.committer-email }}
         UPSTREAM_URL: ${{ inputs.upstream-url }}
         HEAD_REF: ${{ inputs.head-ref }}
+        FORK: ${{ inputs.fork }}
       run: |
         set -euo pipefail
         [ -n "$BASE_REF" ] || { echo 'commit-identity-check: no base-ref (run on a pull_request)' >&2; exit 2; }
         "${{ github.action_path }}/commit-identity-check.sh" \
-          --author-email "$AUTHOR_EMAIL" --committer-email "$COMMITTER_EMAIL" --upstream-url "$UPSTREAM_URL" --head-ref "$HEAD_REF" "origin/$BASE_REF..HEAD"
+          --author-email "$AUTHOR_EMAIL" --committer-email "$COMMITTER_EMAIL" --upstream-url "$UPSTREAM_URL" ${FORK:+--fork} --head-ref "$HEAD_REF" "origin/$BASE_REF..HEAD"

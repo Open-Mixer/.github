@@ -5,7 +5,7 @@
 # GitHub's .commit.verification.verified true (read with `gh api repos/$GH_REPO/commits/<sha>`, GH_TOKEN in the
 # environment). The head is not special: the whole range is read.
 #
-#   commit-identity-check.sh --author-email A --committer-email C [--upstream-url U] [--head-ref H] <range>
+#   commit-identity-check.sh --author-email A --committer-email C [--upstream-url U] [--fork] [--head-ref H] <range>
 #   commit-identity-check.sh --selftest
 #
 # Exit 0 clean, 1 a hit (each commit sha, the field and the value are named), 2 a range, flag or API answer that
@@ -14,6 +14,9 @@
 # --upstream-url U (default none: no exemption): a fork's range carries its upstream's own commits, authored by others and unverified.
 # A commit with an offending field is dropped from the count when ../upstream-exempt/upstream-exempt.sh says U is on the exact list,
 # not rewritten, fetched, and the commit an ancestor of it; every other commit, our merge commits included, keeps every field.
+# --fork (default off; a fork is a repository merge-repos.txt marks signed=upstream): on a fork only commits AUTHORED BY US (author email A,
+# or C) are judged; a commit by any other author is upstream's, never ours to sign, and is counted and not read. No list. Our own
+# commits stay strictly judged, and without --fork every commit is judged.
 # --head-ref H (the pull request's head branch; default none: every commit of the range is judged): a commit of the range
 # already reachable from a PUBLIC ref of this repository (refs/remotes/origin/* other than origin/H and a wave's train
 # branches origin/wave/*/train/*, and refs/tags/*,
@@ -29,6 +32,7 @@ verified_of() { # sha -> "<verified> <reason>" from the GitHub API
 
 ex=$(dirname "${BASH_SOURCE[0]}")/../upstream-exempt/upstream-exempt.sh
 UPSTREAM_URL=
+FORK=
 HEAD_REF=
 ex_state=; ex_reason=
 # the public refs of this repository, minus the pull request's own head branch and the devel waves' train branches
@@ -50,7 +54,7 @@ exempt() {
   [ "$ex_state" = ok ] && "$ex" holds "$1"
 }
 check() { # author-email committer-email range
-  local want_a=$1 want_c=$2 range=$3 shas sha ae ce v reason bad=0 n=0 hits cb exempted=0 published=0 all refs
+  local want_a=$1 want_c=$2 range=$3 shas sha ae ce v reason bad=0 n=0 hits cb exempted=0 published=0 all refs upa=0
   all=$(git rev-list "$range") || { echo "commit-identity-check: cannot read range $range" >&2; return 2; }
   shas=$all
   refs=$(published_refs)
@@ -67,8 +71,9 @@ check() { # author-email committer-email range
     done
   fi
   for sha in $shas; do
-    n=$((n + 1)); hits=; cb=0
     IFS=' ' read -r ae ce < <(git log -1 --format='%ae %ce' "$sha")
+    if [ -n "$FORK" ] && [ "$ae" != "$want_a" ] && [ "$ae" != "$want_c" ]; then upa=$((upa + 1)); continue; fi
+    n=$((n + 1)); hits=; cb=0
     [ "$ae" = "$want_a" ] || { hits+="$sha: [author-email] $ae (expected $want_a)"$'\n'; cb=$((cb + 1)); }
     [ "$ce" = "$want_c" ] || {
       hits+="$sha: [committer-email] $ce (expected $want_c)"$'\n'; cb=$((cb + 1))
@@ -88,7 +93,7 @@ check() { # author-email committer-email range
     printf '%s' "$hits"; bad=$((bad + cb))
     [ -z "$UPSTREAM_URL" ] || [ "$ex_state" != no ] || echo "$sha: no upstream exemption: ${ex_reason#upstream-exempt: }"
   done
-  echo "commit-identity-check: $n commits, $bad offending fields$([ "$exempted" = 0 ] || echo ", $exempted upstream commits exempt")$([ "$published" = 0 ] || echo ", $published published commits not judged")"
+  echo "commit-identity-check: $n commits, $bad offending fields$([ "$exempted" = 0 ] || echo ", $exempted upstream commits exempt")$([ "$upa" = 0 ] || echo ", $upa commits by other authors on a fork not judged")$([ "$published" = 0 ] || echo ", $published published commits not judged")"
   [ "$bad" = 0 ]
 }
 
@@ -107,8 +112,9 @@ selftest() {
 
 if [ "${1:-}" = --selftest ]; then selftest; exit; fi
 a=; c=; UPSTREAM_URL=
-while [ $# -gt 2 ]; do
+while [ $# -gt 1 ]; do
   case "$1" in
+    --fork) FORK=1; shift; continue ;;
     --author-email) a=$2 ;;
     --committer-email) c=$2 ;;
     --upstream-url) UPSTREAM_URL=$2 ;;
