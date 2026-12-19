@@ -174,6 +174,19 @@ sab UPANC ancestor; runx "$UPU" >/dev/null 2>&1 && : || fail "sabotage: with the
 fork f5 up.git; sab UPLIST list; runx "file://$tmp/up3.git" || fail "sabotage: with the list check removed an unlisted URL should (wrongly) pass"
 fork f6 evil.git; git config "url.$tmp/evil.git.insteadOf" "$UPU"; sab UPREWRITE rewrite; runx "$UPU" >/dev/null 2>&1 || fail "sabotage: with the rewrite check removed the rewritten URL should (wrongly) pass"
 CHK=
+# the REAL list (not the test's one-line copy): the granted upstreams are on it, any other repository is refused before a fetch
+real=$here/.github/actions/upstream-exempt
+for ok in https://github.com/zynthian/zynthian-ui.git https://github.com/theorem-labs/oss-verify.git; do
+  grep -vE '^[[:space:]]*(#|$)' "$real/upstream-allowed.txt" | grep -Fxq -- "$ok" || fail "the real list lacks $ok"
+done
+for bad in https://github.com/theorem-labs/other.git https://github.com/theorem-labs/oss-verify https://github.com/zynthian/other.git https://github.com/someone/oss-verify.git; do
+  rc=0; (cd "$tmp" && "$real/upstream-exempt.sh" prepare "$bad") >"$tmp/out" 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q 'not on the upstream list' "$tmp/out" || fail "real list: $bad was not refused as unlisted: $(cat "$tmp/out")"
+done
+# SABOTAGE: the unlisted repository added to a copy of the list is no longer refused as unlisted
+rm -rf "$tmp/sab2"; cp -r "$real" "$tmp/sab2"; echo https://github.com/theorem-labs/other.git >> "$tmp/sab2/upstream-allowed.txt"
+rc=0; (cd "$tmp" && "$tmp/sab2/upstream-exempt.sh" prepare https://github.com/theorem-labs/other.git) >"$tmp/out" 2>&1 || rc=$?
+! grep -q 'not on the upstream list' "$tmp/out" || fail "sabotage: a listed repository was still refused as unlisted"
 echo "upstream exemption: the listed upstream's commits pass; ours (commit, merge), unlisted, look-alike and rewritten URLs are refused; each check removed turns its arm red"
 # ---- PUBLISHED HISTORY folded in (#269, omx-clap-core#213): a commit already reachable from a public ref of this repository
 # (an origin branch other than the head's, or a tag) was judged when it was pushed and is named as published, not judged;
