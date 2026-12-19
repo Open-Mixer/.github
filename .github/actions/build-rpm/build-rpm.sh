@@ -63,7 +63,7 @@ spec=$top/SPECS/$name.spec
 cp "${specs[0]}" "$spec"
 # the one Release form that reads the build number (a declared site, edited once); the literal "<n>%{?dist}" form is the spec before its one-time edit
 macro='%{?omx_build}%{!?omx_build:1}%{?dist}'
-reads_build=; grep -qxF "Release: $macro" <(sed 's/^Release: */Release: /' "$spec") && reads_build=1
+reads_build=; bash "$(dirname "$0")/../release-reads-build/release-reads-build.sh" "$spec" 2>/dev/null && reads_build=1
 if [ -n "$bnum" ] && [ "$bnum" != 1 ] && [ -z "$reads_build" ]; then
     echo "build number $bnum: the spec's Release does not read it (Release: $macro, a one-time edit of packaging/$name.spec): this build would be -1 again" >&2
     exit 1
