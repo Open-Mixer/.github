@@ -109,4 +109,38 @@ CU=true publish "$work/r4c" > "$work/log" 2>&1 || { cat "$work/log"; fail "the c
 grep -q '^dropped plugin-hostd-contract_0.20.6-1_all.deb ' "$work/log" || { cat "$work/log"; fail "the catch-up did not drop the served contract"; }
 indexed arm64/plugin-hostd_0.20.6-1_arm64.deb || fail "the catch-up's arm64 package is not indexed"
 ok "the catch-up of the missing architecture publishes: the served-pinner refusal does not stand in its way"
+
+# ---- 5. a renamed pinner: the run's successor Breaks and Replaces the served name, so apt removes it on the upgrade
+# (a library renamed in one release, its old name still served); a Breaks alone, a bound that leaves the served version
+# installable, or no successor at all, still refuse
+rm -rf "$tree"; cp -a "$work/tree0" "$tree"
+rename_run() { # <dir> <bound|-> [<omit Replaces>]: plugin-hostd-db 0.20.6-1 for amd64 and arm64, and the contract
+    local a d
+    for a in amd64 arm64; do
+        d=$work/b/rn-$1-$a; mkdir -p "$d/DEBIAN" "$work/$1/trixie"
+        {
+            printf '%s\n' "Package: plugin-hostd-db" "Source: plugin-hostd" "Version: 0.20.6-1" "Architecture: $a" 'Maintainer: t <t@example.org>'
+            printf '%s\n' "Depends: plugin-hostd-contract (= 0.20.6-1)"
+            if [ "$2" != - ]; then
+                printf 'Breaks: plugin-hostd (<< %s)\n' "$2"
+                [ -n "${3:-}" ] || printf 'Replaces: plugin-hostd (<< %s)\n' "$2"
+            fi
+            printf 'Description: the renamed plugin-hostd\n'
+        } > "$d/DEBIAN/control"
+        dpkg-deb -b "$d" "$work/$1/trixie/plugin-hostd-db_0.20.6-1_$a.deb" >/dev/null
+    done
+    contract "$work/$1" 0.20.6-1
+}
+rename_run r5a -
+if publish "$work/r5a" > "$work/log" 2>&1; then cat "$work/log"; fail "a successor that neither breaks nor replaces the served pinner let the contract through"; fi
+grep -q 'serves plugin-hostd pinning plugin-hostd-contract exactly' "$work/log" || { cat "$work/log"; fail "the refusal of an unrelated successor does not name the served pinner"; }
+rename_run r5b 0.20.4-1
+if publish "$work/r5b" > "$work/log" 2>&1; then cat "$work/log"; fail "a Breaks bound at the served version (<< 0.20.4-1 leaves 0.20.4-1 installable) let the contract through"; fi
+rename_run r5c 0.20.6-1 no-replaces
+if publish "$work/r5c" > "$work/log" 2>&1; then cat "$work/log"; fail "a Breaks without Replaces let the contract through"; fi
+rename_run r5d 0.20.6-1
+publish "$work/r5d" > "$work/log" 2>&1 || { cat "$work/log"; fail "a successor that breaks and replaces the served pinner on every architecture was refused"; }
+grep -q '^superseded plugin-hostd ' "$work/log" || { cat "$work/log"; fail "the publish does not say which served pinner the successor supersedes"; }
+indexed all/plugin-hostd-contract_0.20.6-1_all.deb || fail "plugin-hostd-contract 0.20.6-1 is not indexed after the rename"
+ok "a served pinner the run's successor breaks and replaces on its architectures no longer stops the all package"
 echo "arch-all-served-pin: all passed"

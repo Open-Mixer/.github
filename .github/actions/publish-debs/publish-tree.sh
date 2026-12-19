@@ -192,6 +192,32 @@ pins_exactly() { # <deb> <name> <version>: true when its Depends or Pre-Depends 
     done < <(dpkg-deb -f "$1" Depends Pre-Depends 2>/dev/null | sed 's/^[A-Za-z-]*: //' | tr ',' '\n')
     return 1
 }
+names_below() { # <deb> <field> <name> <version>: true when the field (Breaks, Replaces) names <name> unversioned, or with a
+    # bound <version> falls under ("<< V", "<= V", "= V")
+    local item n op v
+    while IFS= read -r item; do
+        item=$(tr -d ' \t' <<< "$item")
+        n=${item%%(*} n=${n%%:*}
+        [ "$n" = "$3" ] || continue
+        [ "$item" != "${item#*(}" ] || return 0
+        v=${item#*(} v=${v%)}
+        case $v in '<<'*) op=lt v=${v#<<} ;; '<='*) op=le v=${v#<=} ;; '='*) op=eq v=${v#=} ;; *) continue ;; esac
+        dpkg --compare-versions "$4" "$op" "$v" && return 0
+    done < <(dpkg-deb -f "$1" "$2" 2>/dev/null | tr ',' '\n')
+    return 1
+}
+# RENAME-MARK: a served pinner whose name a package of the run, of the same suite and architecture, both Breaks and Replaces
+# at its served version is superseded: apt removes it on the upgrade that takes the successor, so the all package leaves
+# nothing uninstallable behind (omx-panel 0.19.1 renamed libomx-panel-store0 to libomx-panel-db0, Breaks/Replaces << 0.19.1)
+superseded_in_run() { # <suite> <arch> <name> <served version>: prints the successor's name
+    local p
+    for p in ${found[@]+"${found[@]}"}; do
+        [ -z "${dropped[$p]:-}" ] && [ "$(basename "$(dirname "$p")")" = "$1" ] && [ "$(dpkg-deb -f "$p" Architecture)" = "$2" ] || continue
+        names_below "$p" Breaks "$3" "$4" && names_below "$p" Replaces "$3" "$4" || continue
+        dpkg-deb -f "$p" Package; return 0
+    done
+    return 1
+}
 pin_refused=0
 for q in ${found[@]+"${found[@]}"}; do
     [ -z "${dropped[$q]:-}" ] || continue
@@ -260,6 +286,11 @@ for q in ${found[@]+"${found[@]}"}; do
                 # the run's own pinners were judged above
                 [ -z "${pinners[$sn]:-}" ] || continue
                 pins_exactly "${newest_of[$sn]}" "$qname" "$cur" || continue
+                sv=$(dpkg-deb -f "${newest_of[$sn]}" Version)
+                if by=$(superseded_in_run "$suite" "$a" "$sn" "$sv"); then
+                    echo "superseded $sn $sv in debian/$suite/$a: this run's $by breaks and replaces it, so $qname $qver leaves nothing uninstallable there"
+                    continue
+                fi
                 sleft[$sn]="${sleft[$sn]:-} $a"
             done
             unset newest_of
