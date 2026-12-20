@@ -4,3 +4,6 @@
 https://github.com/zynthian/zynthian-ui.git
 https://github.com/zynthian/zynthian-sys.git
 https://github.com/zynthian/zynthian-webconf.git
+https://github.com/zynthian/zyncoder.git
+https://github.com/zynthian/zynthian-data.git
+https://github.com/zynthian/zynthian-help.git
