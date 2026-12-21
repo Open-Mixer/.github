@@ -101,7 +101,9 @@ for kind, (path, rel_in, key) in WF.items():
                  # a catch-up (tests/catch-up-plan.sh): the packages, and the channel whose cells.tsv it subtracts
                  "catch-up": "${{inputs.catch-up}}", "names": names_in,
                  "channel": "${{inputs.target-repo}}", "token": "${{secrets.PAGES_TOKEN}}",
-                 "channel-url": "${{inputs.channel-url}}"}, f"{path}: release-matrix is given {w}"
+                 "channel-url": "${{inputs.channel-url}}",
+                 # a devel tag's declared cells (tests/devel-cells.sh, DEVEL-CELLS-MARK)
+                 "devel-cells": "${{steps.deps.outputs.cells}}"}, f"{path}: release-matrix is given {w}"
     for o in ("set", "cells", "first-arch"):
         assert pre["outputs"][o].replace(" ", "") == "${{steps.matrix.outputs.%s}}" % o, f"{path}: the first job does not hand on {o}"
     for job in ("build", "verify"):
@@ -136,6 +138,8 @@ def run(kind, inputs, event, ref_type, var, branch="main", dvar=None):
     # build-deb.yml's names step runs before the matrix (debian/control's binaries, #421): what it outputs is not what
     # these runs measure, so it is the source package's name
     named = O(names=O(outputs=O({"all": full.get("package-name") or "", "by-arch": "{}"})))
+    # no run here is a devel tag with declared cells (tests/devel-cells.sh renders those)
+    named.deps = O(outputs=O(cells=""))
     w = {k: text(ev(v, full, event, ref_type, var, steps=named, branch=branch, dvar=dvar)) for k, v in ms["with"].items()}
     env = {"PATH": os.environ["PATH"], "GITHUB_OUTPUT": f"{tmp}/out"}
     for name, expr in action["runs"]["steps"][0]["env"].items():

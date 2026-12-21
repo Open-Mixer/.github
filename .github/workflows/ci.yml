@@ -49,6 +49,7 @@ jobs:
       - run: tests/installed-source.sh
       - run: tests/candidate-install-check.sh
       - run: tests/fedora-workflow-check.sh
+      - run: tests/sabotage-on-pr-check.sh
       - run: tests/devel-base-check.sh
       - run: tests/one-devel-channel.sh
       - run: tests/devel-never-pages.sh
@@ -84,6 +85,7 @@ jobs:
       - run: tests/build-deb-floors.sh
       - run: tests/publish-served-url.sh
       - run: tests/release-matrix.sh
+      - run: tests/devel-cells.sh
       - run: tests/arch-coverage.sh
       - run: tests/action-metadata-expressions.sh
       - run: tests/staged-cells.sh
@@ -127,6 +129,8 @@ jobs:
         uses: ./.github/actions/commit-identity-check
       - name: The action reads this repository's own workflows
         uses: ./.github/actions/fedora-workflow-check
+      - name: The sabotage-on-pr action reads this repository's own workflows
+        uses: ./.github/actions/sabotage-on-pr-check
       - name: The devel-base action reads this repository's own workflows and actions
         uses: ./.github/actions/devel-base-check
 
@@ -641,6 +645,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: tests/jackd2-package.sh
 
+  debian-backport-package:
+    name: the Debian backports (pipewire), their pins, their version form and their release workflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: tests/debian-backport-package.sh
+
   linuxsampler-package:
     name: the LinuxSampler packages, their pins, the r3593 patch header and their release workflow
     runs-on: ubuntu-latest
@@ -738,6 +750,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends pandoc
       - run: tests/docs-site.sh
+      - run: tests/docs-publish-package-manager.sh
 
   # The checks repositories run from here: dependency floors from one packaging/deps.txt, no tracked file pointing
   # into a private repository, and a licence header wherever a format can hold one. Each engine proves itself red on

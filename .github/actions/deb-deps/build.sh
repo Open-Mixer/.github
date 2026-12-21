@@ -56,6 +56,16 @@ for name in "$@"; do
         # a source that brings its own debian/ (jackd2) keeps it
         [ -d "$here/$name" ] && cp -r "$here/$name" "$src/debian"
     fi
+    # a Debian backport's build dependencies the stable release has too old, taken from its backports archive as Debian's
+    # own backports are built (packaging/<name>/backports-build-deps, one package per line); nothing else comes from there
+    if [ -s "$carried/$name/backports-build-deps" ]; then
+        suite=$(. /etc/os-release && echo "$VERSION_CODENAME")
+        echo "deb http://deb.debian.org/debian $suite-backports main" >/etc/apt/sources.list.d/omx-build-backports.list
+        apt-get update -qq
+        # <package>/<suite>-backports: that package from there, its dependencies from the stable release where they can
+        mapfile -t bpo_deps < <(grep -v '^#' "$carried/$name/backports-build-deps" | sed "s|\$|/$suite-backports|")
+        apt-get install -y --no-install-recommends "${bpo_deps[@]}"
+    fi
     (cd "$src" && apt-get build-dep -y --no-install-recommends ./ >/dev/null && dpkg-buildpackage -b -uc -us && lintian --fail-on "$fail_on" ../"${source}"_*.changes)
     find "$work" -maxdepth 1 -name '*-dbgsym_*.deb' -delete
     cp "$work"/*.deb "$out/"

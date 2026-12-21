@@ -8,6 +8,8 @@
 # channel's intake, which takes published devel/* releases only.
 #
 #   deps-set.sh find <tag>                       prints devel/<tag>-deps when that release exists, nothing when it does not
+#   deps-set.sh cells <release>                  prints the cells the set declares (its CELLS asset: "<rpm|deb> <release> <arch>"
+#                                                lines), nothing when it holds none (DEVEL-CELLS-MARK)
 #   deps-set.sh rpm <release> <fedora> <arch>    the set's rpms of fc<fedora>/<arch> (and noarch) as a local dnf repository
 #   deps-set.sh deb <release> <suite> <arch>     the set's debs of <suite>/<arch> (and all) as a local apt source
 #
@@ -27,8 +29,20 @@ case $cmd in
     tag=${2:?usage: deps-set.sh find <tag>}
     if gh release view "devel/$tag-deps" -R "$GH_REPO" >/dev/null 2>&1; then echo "devel/$tag-deps"; fi
     exit 0 ;;
+  cells)
+    rel=${2:?usage: deps-set.sh cells <release>}
+    assets=$(gh release view "$rel" -R "$GH_REPO" --json assets --jq '.assets[].name') || { echo "::error::deps-set: $rel was not read"; exit 2; }
+    grep -qx CELLS <<<"$assets" || exit 0
+    cd_=$(mktemp -d); trap 'rm -rf "$cd_"' EXIT
+    gh release download "$rel" -R "$GH_REPO" -D "$cd_" -p CELLS || { echo "::error::deps-set: the CELLS of $rel was not downloaded"; exit 2; }
+    while IFS= read -r l; do
+      case $l in '' | '#'*) continue ;; esac
+      [[ $l =~ ^(rpm|deb)\ [A-Za-z0-9._-]+\ [A-Za-z0-9_]+$ ]] || { echo "::error::REFUSED deps-set: '$l' in the CELLS of $rel is not '<rpm|deb> <release> <arch>'"; exit 1; }
+      echo "$l"
+    done < "$cd_/CELLS"
+    exit 0 ;;
   rpm|deb) rel=${2:?} rel_a=${3:?} arch=${4:?} ;;
-  *) echo "::error::deps-set: find, rpm or deb, not '$cmd'"; exit 2 ;;
+  *) echo "::error::deps-set: find, cells, rpm or deb, not '$cmd'"; exit 2 ;;
 esac
 d=${DEPS_DIR:-/var/local/omx-deps}
 keys=${KEYS_DIR:-$here/../import-gpg-key/served-keys}

@@ -285,6 +285,8 @@ jobs:
         uses: Open-Mixer/.github/.github/actions/release-matrix@openmixer-v1
         with:
           kind: rpm
+          # a devel tag's declared cells (gh-release.sh --arm: deb trixie arm64): exactly those, whatever the matrix says
+          devel-cells: ${{ steps.deps.outputs.cells }}
           # a merge to devel builds every cell: promotion copies that one build to the channel root (.github#289). While
           # the organisation variable OMX_DEVEL_MATRIX is rpm-x86_64 (owner ruling 2026-11-26) it builds the quick rpm
           # cell alone, fc45 x86_64, and build-deb.yml builds nothing; read on a merge to devel only, never by a tag
@@ -976,7 +978,7 @@ jobs:
     name: Report the devel tag to our hosts
     needs: [preflight, build, devel-prerelease-go, devel-prerelease]
     # !cancelled(): past a failed build (a red is reported too), never past a preflight that did not run (enabled false)
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' }}
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' && needs.preflight.outputs.count != '0' }}
     runs-on: [self-hosted, host-msi]
     timeout-minutes: 5
     steps:

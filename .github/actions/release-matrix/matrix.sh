@@ -26,9 +26,15 @@
 #   CHANNEL_URL with CATCH_UP and no CELLS_TSV nor CHANNEL: where the channel is served (https://pkg.0cs.lan, GitHub Pages
 #               retired, owner 2026-12-11); its <kind>/cells.tsv is read over HTTPS, no token
 #   NAMES       with CATCH_UP, the binary package names the release builds, space separated (globs allowed)
+#   DEVEL_CELLS a devel tag's declared cells (DEVEL-CELLS-MARK), ';'-separated "<kind> <release> <arch>" lines: the CELLS
+#               asset our hosts' gh-release.sh --arm puts in devel/<tag>-deps, through devel-deps find
 #   EVERY_CELL  'true' (a merge to devel): the full set is every cell of full.txt of this kind, the caller's releases
 #               and architectures widened to it; the quick set is never widened
 #
+# DEVEL-CELLS-MARK (owner 2026-12-21): a devel tag whose dependency set declares its cells (DEVEL_CELLS)
+# builds EXACTLY the declared cells of this kind, whatever MATRIX or WAVE say, and whatever architectures the caller lists:
+# deb trixie arm64 alone for the Zynthian set's arm64 leg, and no rpm cell at all (count 0; our hosts build the x86_64 rpms).
+# The set is reported as quick (a development subset, never the full matrix). Without DEVEL_CELLS nothing below changes.
 # Which set, first match:
 #   1. MATRIX, when the caller passed it (on a staged run too: see below);
 #   2. a release (a tag, or source-ref): WAVE, and FULL without it. A tag pushed by hand, with no wave open, never
@@ -97,7 +103,18 @@ quick | full)
 esac
 
 cells=()
-if [ "$set" = quick ]; then
+devel=${DEVEL_CELLS:-}
+if [ -n "$devel" ]; then  # DEVEL-CELLS-MARK
+    while IFS= read -r line; do
+        read -r k rel arch rest <<<"$line"
+        case $k in '' | '#'*) continue ;; rpm | deb) ;; *) echo "::error::DEVEL_CELLS: '$line' is not '<rpm|deb> <release> <arch>'" >&2; exit 2 ;; esac
+        [ -n "$arch" ] && [ -z "$rest" ] || { echo "::error::DEVEL_CELLS: '$line' is not '<rpm|deb> <release> <arch>'" >&2; exit 2; }
+        [ "$k" = "$kind" ] && cells+=("$rel $arch")
+    done < <(tr ';' '\n' <<<"$devel")
+    set=quick source="a devel tag's declared cells ($devel)"
+    [ "${#cells[@]}" -gt 0 ] || echo "::notice::the devel tag declares no $kind cell ($devel): this run builds no $kind"
+fi
+if [ -z "$devel" ] && [ "$set" = quick ]; then
     # the quick (development) set wins: a caller's architecture list only narrows WITHIN the set. When it leaves
     # no cell (an amd64-only caller while the set is trixie arm64), the run builds the set's own cell for the
     # caller's releases, never the caller's full matrix. Only when the set has no cell of this kind and these
@@ -126,7 +143,7 @@ if [ "$set" = quick ]; then
         set=full source="$source, no quick $kind cell in the caller's matrix"
     fi
 fi
-if [ "$set" = full ]; then
+if [ -z "$devel" ] && [ "$set" = full ]; then
     for rel in "${releases[@]}"; do for arch in "${arches[@]}"; do cells+=("$rel $arch"); done; done
     # EVERY_CELL (a merge to devel, a wave line's one release build: owner 2026-11-28): the full set is full.txt's cells
     # of this kind whatever the caller declared, so staging and production receive all of them from that build
@@ -237,6 +254,8 @@ done
 for arch in "${arches[@]}"; do
     for c in "${cells[@]}"; do [ "${c#* }" = "$arch" ] && first=$arch && break 2; done
 done
+# a declared cell outside the caller's architectures ships them from itself (DEVEL-CELLS-MARK)
+[ -n "$first" ] || [ -z "$devel" ] || [ "${#cells[@]}" = 0 ] || first=${cells[0]#* }
 {
     echo "set=$set"
     echo "source=$source"

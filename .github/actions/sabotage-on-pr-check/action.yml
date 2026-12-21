@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: sabotage-on-pr-check
+description: Fail when a workflow of the calling repository skips a sabotage job or step on a pull request
+
+# The one guard that sabotage runs on pull requests (owner ruling 2026-12-09). It reads the CALLING repository's
+# .github/workflows/*.yml and refuses a job or step that runs a sabotage (the word in a job id or name, a step name, id, run
+# or uses) whose own condition, or its job's, is false when github.event_name is pull_request. A sabotage a pull request does
+# not run is found one merge train later (omx-clap-core: the xruns line's global-at-start arm survived from #306 until a
+# train ran it). A slow sabotage moves to a job of its own that runs beside the others; it is never gated. The caller checks
+# out first; python3 with PyYAML is on the hosted ubuntu runners.
+
+runs:
+  using: composite
+  steps:
+    - name: The checker goes red on each planted gate and green on the ungated ones
+      shell: bash
+      run: |
+        python3 -c 'import yaml' || { echo "sabotage-on-pr-check: python3 has no PyYAML" >&2; exit 2; }
+        python3 -I "${{ github.action_path }}/check.py" --self-test
+    - name: Read the workflows of the calling repository
+      shell: bash
+      env:
+        WORKSPACE: ${{ github.workspace }}
+      run: python3 -I "${{ github.action_path }}/check.py" "$WORKSPACE"

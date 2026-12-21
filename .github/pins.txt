@@ -22,6 +22,11 @@ jackd2-trixie https://salsa.debian.org/multimedia-team/jackd2.git 3224206cc8cd0b
 # Fedora's own packaging of jack2 (dist-git jack-audio-connection-kit, f45: 1.9.22-12) at the commit of the build it
 # replaces, with the same fix as one more Patch (packaging/jackd2/make-spec.sh); goes away with the patch as the line above
 jackd2-fc45 https://src.fedoraproject.org/rpms/jack-audio-connection-kit.git ae68522c601d6639d0eae60f652fb7dd6d9bf201
+# Debian backports of ours (packaging/backport, owner rulings 2026-12-07 and 2026-12-11): Debian testing's own packaging
+# repository at the commit of its upload, rebuilt for the release as <version>+deb<N>u0omx1 with only our patches.
+# pipewire: testing's 1.6.12-1, for the jack_client_close fix trixie's 1.4.2 lacks (packaging/pipewire); goes away when
+# trixie-backports carries 1.6.10 or newer
+pipewire-trixie https://salsa.debian.org/utopia-team/pipewire.git a1c3ccdcdffa89affa3827e6f62ad315fd85ab1b
 # LinuxSampler: KXStudio's own source packages (a Launchpad .dsc URL and the sha256 of that .dsc, not a git commit),
 # built with LinuxSampler's svn r3593 as one more quilt patch (packaging/linuxsampler); libgig-static is built only for
 # them to link. The lines go away with the patch when KXStudio rebuilds with it (KXStudio/Repository#331)

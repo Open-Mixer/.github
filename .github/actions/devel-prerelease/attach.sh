@@ -62,6 +62,12 @@ echo "attach: ${#files[@]} $kind file(s) of $tag on $rel"
 
 # (4) published once every kind the commit packages is there (WHOLE-MARK)
 expect=${EXPECT:-}
+# DEVEL-CELLS-MARK: a set that declares its cells (gh-release.sh --arm: deb trixie arm64) expects the kinds it declares alone; the
+# other kind never runs, so waiting for it would keep the prerelease a draft for ever
+if [ -z "$expect" ] && gh release view "$rel-deps" >/dev/null 2>&1; then
+  declared=$("$(dirname "$(readlink -f "$0")")/../devel-deps/deps-set.sh" cells "$rel-deps") || { echo "::error::attach: the declared cells of $rel-deps were not read"; exit 2; }
+  [ -z "$declared" ] || expect=$(awk '{ print $1 }' <<<"$declared" | sort -u | tr '\n' ' ')
+fi
 if [ -z "$expect" ]; then
   paths=$(gh api "repos/$GH_REPO/git/trees/$GITHUB_SHA?recursive=1" --jq '.tree[].path') ||
     { echo "::error::attach: the tree of $GITHUB_SHA was not read"; exit 2; }

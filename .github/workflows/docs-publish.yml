@@ -17,9 +17,10 @@ name: docs-publish
 #       with:
 #         apt: libjson-c-dev            # what the target needs beyond doxygen, pandoc, make and git; none by default
 #         node-version: '24'            # a target that runs node; none by default
-#         image: debian:trixie          # with channel: a Debian image the OpenMixer channel serves
+#         image: fedora:45              # with channel: an image the OpenMixer channel serves; in devel, Fedora 45
+#         dnf: nodejs pkgconf           #   x86_64 (devel builds the x86_64 rpms alone, owner 2026-12-21)
 #         channel: true
-#         channel-packages: omx-panel   # what the target takes from the channel
+#         channel-packages: omx-panel   # what the target takes from the channel, by the image's own package manager
 #       secrets: inherit
 #
 # The make target writes into $DOCS_OUT (an absolute, empty directory) and only what its generators produce from this
@@ -40,15 +41,19 @@ on:
         type: string
         default: ubuntu:24.04
       apt:
-        description: apt packages the target needs beyond doxygen, pandoc, make and git, space-separated
+        description: apt packages the target needs beyond doxygen, pandoc, make and git, space-separated (a Debian or Ubuntu image)
+        type: string
+        default: ''
+      dnf:
+        description: dnf packages the target needs beyond doxygen, pandoc, make and git, space-separated (a Fedora image)
         type: string
         default: ''
       channel:
-        description: add the OpenMixer channel (actions/add-openmixer) before channel-packages; a Debian image
+        description: add the OpenMixer channel (actions/add-openmixer) before channel-packages; a Fedora or Debian image
         type: boolean
         default: false
       channel-packages:
-        description: apt packages the target takes from the channel, space-separated (omx-panel)
+        description: packages the target takes from the channel, space-separated, installed by the image's package manager (omx-panel)
         type: string
         default: ''
       node-version:
@@ -86,15 +91,24 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       repo: ${{ steps.version.outputs.repo }}
     steps:
-      - name: doxygen, pandoc, make and git from apt
+      - name: doxygen, pandoc, make and git from the image's package manager
         shell: bash
         env:
           APT: ${{ inputs.apt }}
+          DNF: ${{ inputs.dnf }}
         run: |
           set -euo pipefail
-          apt-get update -qq
-          # shellcheck disable=SC2086 # APT is a space-separated list
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends doxygen pandoc make git ca-certificates curl $APT
+          # the image decides the package manager; a list for the other one is refused by name, never dropped
+          if command -v dnf >/dev/null; then
+            [ -z "$APT" ] || { echo "::error::apt: '$APT' is given for an image with dnf: name them under dnf"; exit 1; }
+            # shellcheck disable=SC2086 # DNF is a space-separated list
+            dnf install -y -q --setopt=tsflags=nodocs --setopt=install_weak_deps=False doxygen pandoc make git-core ca-certificates curl dnf5-plugins $DNF
+          else
+            [ -z "$DNF" ] || { echo "::error::dnf: '$DNF' is given for an image without dnf: name them under apt"; exit 1; }
+            apt-get update -qq
+            # shellcheck disable=SC2086 # APT is a space-separated list
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends doxygen pandoc make git ca-certificates curl $APT
+          fi
           doxygen --version; pandoc --version | head -n 1
       - uses: actions/checkout@v4
         with:
@@ -116,7 +130,11 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086 # PACKAGES is a space-separated list
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $PACKAGES
+          if command -v dnf >/dev/null; then
+            dnf install -y -q --setopt=tsflags=nodocs --setopt=install_weak_deps=False $PACKAGES
+          else
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $PACKAGES
+          fi
       - if: inputs.node-version != ''
         uses: actions/setup-node@v4
         with:
