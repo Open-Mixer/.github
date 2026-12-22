@@ -156,9 +156,9 @@ trees the release publishes into, so a version served for fc44 does not block it
 
 ## The three channel levels
 
-**RULED (owner, 2026-11-27, .github#319):** three channel levels, `devel/<wave>` -> `staging` -> production (the
-channel root), the same bytes promoted up. One shared staging channel made every wave run serially: a wave's coordinated
-bump reached another wave's CI mid-run, and a wave built for the quick set alone was visible to every host half-built.
+The channel has three levels, `devel/<wave>` -> `staging` -> production (the
+channel root), the same bytes promoted up. Each wave has a devel channel of its own, so a wave's coordinated bump never
+reaches another wave's CI mid-run, and no host sees a wave half-built.
 
 | Level | Tree in the channel | dnf (`priority`) | apt (`Pin-Priority`, label) | Filled by |
 | --- | --- | --- | --- | --- |
@@ -246,7 +246,7 @@ devel and reports a notice elsewhere, so a main is never red (`tests/devel-base-
 
 ## Republishing a version
 
-Owner ruling of 2026-12-07: devel can always take the same version again, and testing and production can while nobody
+Devel can always take the same version again, and testing and production can while nobody
 has used it. A version is what the raise tool declares once; a PUBLISH of it is one more BUILD NUMBER under it.
 
 - **The build number.** One more than the highest build number any level of the channel holds for the version (the
@@ -285,24 +285,14 @@ for the real channel: its staged run publishes to the staging channel, and the n
 install-tests against it. The real channel gets the whole set once, in the wave's release pass, from the `v<version>`
 tags. The staging channel is per wave and is purged after the pass.
 
-**RULED (owner, 2026-11-23, .github#233):** "the TESTING channel publishes only the
-TESTED platforms — Fedora 45 x86_64 (the stage box's platform) and Zynthian (Debian trixie arm64) — as soon as their
-tests pass; every other cell of the matrix goes to the real channel only when all tests pass (the tag release)." The
-tested platforms are the quick set (`.github/actions/release-matrix/quick.txt`, "The quick set and the full matrix"),
-written once there. So a staged run builds and publishes the quick set by default: `matrix.sh` refuses a staged run
-whose caller's matrix holds no quick cell, and takes the quick set whatever `OMX_RELEASE_MATRIX` says. **Superseded for
-promotion candidates (owner's build-once ruling, 2026-11-24; .github#273):** a staged run whose caller passes
-`matrix: full` explicitly builds the full matrix, so the promotion finds every release and architecture it promotes
-and its staging publish takes every architecture of the releases it built (`staged-cells.sh` reads the run's
-`MATRIX_SET`; the deb skeleton adds the architectures built); the staging publish (`publish-rpms`, `publish-debs` with `staging: 'true'`) refuses a
-package of a cell outside the run's set, and the staging deb tree's skeleton is the set's architectures. `tests/release-matrix.sh`
-and `tests/staged-cells.sh` hold the guards, each sabotaged.
-
-**Superseded for every staged run (owner ruling 2026-11-26: every package in the full matrix).** A staged run, and a
-`workflow_dispatch`, whose caller passes no `matrix` build the FULL matrix (what `OMX_RELEASE_MATRIX` says, full
-when it is unset); the quick set only when the variable or an explicit `matrix: quick` says so. The quick default
-staged trixie arm64 and fc45 x86_64 alone, and every amd64 consumer of the next layer failed to install, one layer at a
-time (plugin-hostd#326 fixed one caller; this fixes them all here). `tests/release-matrix.sh` renders it.
+A staged run, and a `workflow_dispatch`, whose caller passes no `matrix` build the FULL matrix (what
+`OMX_RELEASE_MATRIX` says, full when it is unset), so a promotion finds every release and architecture it promotes and
+every consumer of the next layer can install. The quick set (`.github/actions/release-matrix/quick.txt`, "The quick set
+and the full matrix") is built only when the variable or an explicit `matrix: quick` says so, and `matrix.sh` then
+refuses a caller whose matrix holds no quick cell. The staging publish takes every architecture of the releases the run
+built (`staged-cells.sh` reads the run's `MATRIX_SET`; the deb skeleton adds the architectures built), and
+`publish-rpms` and `publish-debs` with `staging: 'true'` refuse a package of a cell outside the run's set.
+`tests/release-matrix.sh` and `tests/staged-cells.sh` hold the guards, each sabotaged.
 
 **The full matrix is declared once**, in `.github/actions/release-matrix/full.txt` (fc45 x86_64 and aarch64, trixie
 amd64 and arm64). `tests/arch-coverage.sh` holds the shared defaults (`fedora-versions`, `suite-matrix`,
@@ -315,7 +305,7 @@ wave: `python3 tools/arch-coverage.py ../omx-dsp ../plugin-hostd ...`.
 
 ### A merge to devel publishes the real package to staging
 
-**RULED (owner, 2026-11-25, .github#289):** development happens in devel. A merge to devel builds the RPMs and DEBs once
+Development happens in devel. A merge to devel builds the RPMs and DEBs once
 and publishes them to the staging channel at once, where the devel box (omx) and the staging box (omx2) install them.
 Staging keeps testing, devel starts the next cycle at once, and promotion to the channel root later copies the same
 files. The devel build is the real package at its real version, never a pre-release.
@@ -329,7 +319,7 @@ files. The devel build is the real package at its real version, never a pre-rele
   devel -> staging is built in fc45 x86_64 and aarch64, trixie amd64 and arm64 by its one release build, so staging and
   production receive all four from it; plugin-qualify's own matrix built two of four on its devel wave 2026-11-27-n3
   line, run 46136711541). A pull request, a tag and a dispatch keep the caller's matrix (`tests/devel-every-cell.sh`).
-- **The devel matrix switch (owner ruling 2026-11-26).** While the organisation variable `OMX_DEVEL_MATRIX` is
+- **The devel matrix switch.** While the organisation variable `OMX_DEVEL_MATRIX` is
   `rpm-x86_64`, a merge to devel builds, stages and install-checks the quick rpm cell alone (fc45 x86_64,
   `release-matrix/quick.txt`), recorded as the quick set, and build-deb.yml runs no job: its preflight's `if:` is false,
   so every deb job reads skipped and its `skipped` output is `'true'`. Unset, or any other value, a merge to devel
@@ -526,7 +516,7 @@ files and refresh (`dnf makecache`, `apt-get update`).
 
 - **Publish to staging.** Dispatch the repository's release workflow on a branch with `staged: true` (never a tag).
   `build-rpm.yml` and `build-deb.yml` build the full matrix (fc45 on x86_64 and aarch64, trixie on amd64 and arm64;
-  the quick set only when told quick, the ruling of 2026-11-26 above), against the staging channel,
+  the quick set only when told quick), against the staging channel,
   sign the packages with `OPENMIXER_PACKAGES_SIGNING_KEY`, assemble `staging/rpm` and `staging/deb` with the tree scripts
   of a real publish and push through `channel-push`, then install the build of that commit from the staging channel in
   a clean container. The real channel is not written. `staged` refuses a tag, `source-ref`, `publish` and
@@ -557,8 +547,8 @@ one the tag is on; a dispatch of the caller is a dry run that takes `version` an
 1. **Find.** The staging tree must hold the build of that one commit for every Fedora release, Debian suite and
    architecture of the matrix, with its source package, and must cover every release the channel root serves the
    package for. The commit must be on the default branch.
-   A staged build of the quick set does not hold every cell, so it is refused here by name. Since a staged run
-   holds the quick set alone (the ruling above), a version whose matrix is wider is released from its tag.
+   A staged build of the quick set does not hold every cell, so it is refused here by name; a version whose
+   matrix is wider is then released from its tag.
 2. **Check.** Every RPM carries a good signature by a key the channel serves; every DEB is listed with its SHA256 in
    the signed staging index of its suite. Nothing is signed by a promotion.
 3. **Publish.** The files go to `rpm/` and `deb/` through `publish-rpms` and `publish-debs`, in the publish group of
@@ -654,8 +644,8 @@ retired release (promote-staged/collect.py), so run the retirement right after a
 ## The quick set and the full matrix
 
 A release builds four cells: Fedora 45 on x86_64 and aarch64, Debian trixie on amd64 and arm64. Debian is trixie
-only (owner ruling 2026-11-28): no release is built for bookworm, and what was published for it is removed from every
-channel, the real one, staging and each devel/<wave> tree, by the retire-debian-suites workflow (above). Fedora 44 is no longer built, judged or installed in CI (owner ruling 2026-11-19: every machine is on Fedora 45); the fc44 trees stay served as they are, and nothing there is pruned without a separate decision. `.github/actions/release-matrix/frozen.txt` lists each such release (`rpm 44`): a promotion does not hold it against its matrix, so the frozen tree is left as it is and the promotion covers the built releases. The noarch view check of a publish (publish-rpms/noarch-views.py) does not judge a frozen release either: nothing builds there, so no run could mend a difference left in it.
+only: no release is built for bookworm, and what was published for it is removed from every
+channel, the real one, staging and each devel/<wave> tree, by the retire-debian-suites workflow (above). Fedora 44 is no longer built, judged or installed in CI, since every machine is on Fedora 45; the fc44 trees stay served as they are, and nothing there is pruned without a separate decision. `.github/actions/release-matrix/frozen.txt` lists each such release (`rpm 44`): a promotion does not hold it against its matrix, so the frozen tree is left as it is and the promotion covers the built releases. The noarch view check of a publish (publish-rpms/noarch-views.py) does not judge a frozen release either: nothing builds there, so no run could mend a difference left in it.
 Every run builds the full matrix (`full.txt`) unless it asks for less. A run that needs only enough of a version for
 the next layer to go on can ask for the **quick set** (`matrix: quick`, or `OMX_RELEASE_MATRIX=quick`):
 
@@ -667,7 +657,7 @@ the next layer to go on can ask for the **quick set** (`matrix: quick`, or `OMX_
 The quick set leaves aarch64 RPMs and amd64 DEBs out, so a consumer on those cells cannot install a version built
 with it: the amd64 CI runners (zynthian-ui, omx-plugins' Debian packages, plugin-hostd's own-host page) install from
 the deb channel, and while the quick set was the default every one of their runs failed on a version the wave had not
-built there. That is why the full matrix is the default (owner ruling 2026-11-26).
+built there. That is why the full matrix is the default.
 
 The set is written once, in `.github/actions/release-matrix/quick.txt`. `build-rpm.yml` and `build-deb.yml` ask the
 `release-matrix` action in their first job, and the build jobs and the install checks both run for the cells it
@@ -690,8 +680,7 @@ names, no others. The run says which set it builds, and why, in a notice.
   removed) before the final release of each repository. It is an organisation variable because a tag push carries no
   inputs, and the callers' workflow files stay as they are.
 - **A caller can decide for itself** by passing `matrix`; `release-c-lib.yml` hands its own `matrix` input on.
-- **A staged run is the full matrix unless told quick** (owner ruling 2026-11-26, superseding the quick staging of
-  2026-11-23): only `OMX_RELEASE_MATRIX=quick` or `matrix: quick` narrows it, and then a caller whose releases hold no
+- **A staged run is the full matrix unless told quick**: only `OMX_RELEASE_MATRIX=quick` or `matrix: quick` narrows it, and then a caller whose releases hold no
   quick cell of a kind is refused rather than given its full matrix.
 - The quick set wins: a caller's architectures only narrow it within the set, and when they leave no cell (an
   amd64-only caller while the set is trixie arm64) the run builds the set's own cell, never the caller's full matrix. Only
@@ -701,8 +690,8 @@ names, no others. The run says which set it builds, and why, in a notice.
 ### Checks follow the set
 
 A check outside the release workflows (a full-stack install check after the publish, like plugin-hostd's
-`plugin-hostd-full`, or a repository's ordinary CI matrix of containers) covers the cells the set builds and no others
-(ruling D25): while `OMX_RELEASE_MATRIX` is `quick` only the quick cells, and `full` (or the variable unset) adds the
+`plugin-hostd-full`, or a repository's ordinary CI matrix of containers) covers the cells the set builds and no others:
+while `OMX_RELEASE_MATRIX` is `quick` only the quick cells, and `full` (or the variable unset) adds the
 rest. A cell the channel does not serve for the wave is skipped by reading the variable, never deleted from
 the workflow, and comes back with `full`. Without this a check can only fail on a cell the set never built, every quick
 release ends red, and a real failure no longer stands out (Open-Mixer/.github#59).
@@ -771,7 +760,7 @@ a check uses `check-matrix` (its `images`, or `cells`). Both name what they skip
 | `ci.yml` language packs | `check-matrix` (an ordinary CI image list) | fedora:45, debian:trixie | the same |
 
 A build run by hand (`workflow_dispatch`) takes a `matrix` input (`quick`, `full`, or empty: the variable, and the full
-matrix without it, owner ruling 2026-11-26); `clap-rpm.yml` is dispatch-only and no longer runs on a pull request, by the rule no heavy Action on a push or pull request, tags and dispatch only, plus one named lint (the check of a change to its spec, pins or file is a dry-run dispatch of it). The one-cell jobs of `ci.yml` (key transition,
+matrix without it); `clap-rpm.yml` is dispatch-only and no longer runs on a pull request, by the rule no heavy Action on a push or pull request, tags and dispatch only, plus one named lint (the check of a change to its spec, pins or file is a dry-run dispatch of it). The one-cell jobs of `ci.yml` (key transition,
 staging, channel installability) are toolchain arms on an image the quick set always builds, and the test holds each to
 the set. What stays literal, each with its reason, is the `ALLOW` list of the test: the whole matrices the reusable
 workflows declare as input defaults, all handed to
@@ -1020,7 +1009,7 @@ The signing key and its passphrase reach the workflow under the declared secret 
 them (`OPENMIXER_PACKAGES_SIGNING_KEY: ${{ secrets.RPM_GPG_KEY }}`, `PACKAGES_SIGNING_PASSPHRASE: ${{ secrets.RPM_GPG_PASSPHRASE }}`).
 A channel serves exactly one key and the two channels share none. `tests/channel-profile.sh` publishes through both profiles.
 
-The two channels are independent (owner ruling 2026-11-23, .github#224): neither serves a package of the other,
+The two channels are independent: neither serves a package of the other,
 openmixer-release requires nothing FreeREAC's channel serves (1-10), `add-openmixer` installs one channel's release
 package per call, and the installability gate reads no channel but the one it judges. A job that needs both adds each;
 a REAC rig adds FreeREAC's repository (`freereac-release`) for reac-pw.
