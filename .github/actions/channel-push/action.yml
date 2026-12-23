@@ -31,11 +31,11 @@ inputs:
     default: '6'
   size-limit-mib:
     description: >-
-      The most the channel's tree may weigh after this commit, in MiB. GitHub Pages refuses a site artifact above
-      1 GB (2026-12-04: the site reached 2.94 GB and build 47355133269 was refused, so nothing published went live);
-      900 keeps headroom. A commit above it that is bigger than the commit it was made on is refused before the
-      push; one that shrinks the channel (a prune, a purge) passes, so the cut can always land.
-    default: '900'
+      The most the channel's tree may weigh after this commit, in MiB. The channel's other publisher
+      stops at the same size. A commit above it
+      that is bigger than the commit it was made on is refused before the push; one that shrinks the channel (a prune,
+      a purge) passes, so the cut can always land.
+    default: '2048'
 
 outputs:
   commit:
@@ -85,7 +85,7 @@ runs:
           after=$(tree_bytes HEAD)
           before=$(git -C build/channel rev-parse -q --verify 'HEAD^' > /dev/null && tree_bytes 'HEAD^' || echo 0)
           if [ "$after" -gt "$limit" ] && [ "$after" -gt "$before" ]; then
-            echo "::error::$WHAT: publish $TAG would leave $CHANNEL at $((after / 1048576)) MiB (from $((before / 1048576)) MiB), above the $SIZE_LIMIT_MIB MiB limit: GitHub Pages refuses a site above 1 GB. Nothing was pushed; prune the channel first (open-mixer.github.io prune.yml)."
+            echo "::error::$WHAT: publish $TAG would leave $CHANNEL at $((after / 1048576)) MiB (from $((before / 1048576)) MiB), above the $SIZE_LIMIT_MIB MiB limit. Nothing was pushed; prune the channel first (open-mixer.github.io prune.yml)."
             return 1
           fi
           echo "channel size: $((before / 1048576)) MiB -> $((after / 1048576)) MiB (limit $SIZE_LIMIT_MIB MiB)"

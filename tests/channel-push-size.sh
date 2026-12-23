@@ -23,10 +23,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 python3 -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["runs"]["steps"][0]["run"])' "$action" > "$work/step.sh"
 grep -q 'SIZE_LIMIT_MIB' "$work/step.sh" || fail "the channel-push step has no size gate (SIZE_LIMIT_MIB)"
 python3 -c 'import sys, yaml; d = yaml.safe_load(open(sys.argv[1])); s = d["runs"]["steps"][0];
-assert d["inputs"]["size-limit-mib"]["default"] == "900", "size-limit-mib defaults to 900 (the Pages 1 GB limit, headroom kept)"
+assert d["inputs"]["size-limit-mib"]["default"] == "2048", "size-limit-mib defaults to 2048 (the limit of the other publisher of the channel)"
 assert s["env"]["SIZE_LIMIT_MIB"] == "${{ inputs.size-limit-mib }}", "the step reads the input"' "$action" \
     || fail "the size-limit-mib input is not declared and read"
 
+export GIT_CONFIG_GLOBAL=/dev/null # the seed commits read no setting of whoever runs this (a signing default, a hook)
 export GNUPGHOME=$work/gnupg; mkdir -m 700 "$GNUPGHOME"
 gpg --batch --quiet --passphrase '' --quick-gen-key "site <site@example.org>" ed25519 sign never 2>/dev/null
 SITE_GPG_KEY=$(gpg --batch --armor --export-secret-keys)

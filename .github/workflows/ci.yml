@@ -736,7 +736,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen && pipx install ruff==0.17.5
+      # the runner image also lists Microsoft's package source; nothing here comes from it, and a 403 there fails the update
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen && pipx install ruff==0.17.5
       - run: tests/resolve-base.sh
       - run: tests/doc-gate.sh
 
@@ -748,7 +749,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends pandoc
+      # the runner image also lists Microsoft's package source; nothing here comes from it, and a 403 there fails the update
+      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.* && sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends pandoc
       - run: tests/docs-site.sh
       - run: tests/docs-publish-package-manager.sh
 
