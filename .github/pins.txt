@@ -27,6 +27,10 @@ jackd2-fc45 https://src.fedoraproject.org/rpms/jack-audio-connection-kit.git ae6
 # pipewire: testing's 1.6.12-1, for the jack_client_close fix trixie's 1.4.2 lacks (packaging/pipewire); goes away when
 # trixie-backports carries 1.6.10 or newer
 pipewire-trixie https://salsa.debian.org/utopia-team/pipewire.git a1c3ccdcdffa89affa3827e6f62ad315fd85ab1b
+# invada-studio-plugins-lv2: trixie's own 1.2.0+repack0-10 (the commit of that upload; Debian tagged no release
+# for it), with the link fix that puts libmvec in NEEDED on amd64 (packaging/invada-studio-plugins-lv2); goes away
+# when Debian's package carries the fix
+invada-studio-plugins-lv2-trixie https://salsa.debian.org/debian/invada-studio-plugins-lv2.git 78601aa76fa746d7ed753501c0f328e79aa283fd
 # LinuxSampler: KXStudio's own source packages (a Launchpad .dsc URL and the sha256 of that .dsc, not a git commit),
 # built with LinuxSampler's svn r3593 as one more quilt patch (packaging/linuxsampler); libgig-static is built only for
 # them to link. The lines go away with the patch when KXStudio rebuilds with it (KXStudio/Repository#331)

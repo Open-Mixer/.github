@@ -14,7 +14,11 @@ A noarch package NEEDS AN ARCHITECTURE when
     no aarch64 tree served; plugin-hostd-protocol-contract 0.8.1 -> omx-contract >= 3.21.0, an x86_64 package). A
     Requires on a name no package of the channel provides is Fedora's and is not judged; or
   - an arch package of the same source pins it exactly (Requires: name = [epoch:]version-release) and an architecture
-    tree serves that package and is left with an older build of it (omx-clap-libs -> omx-clap-contract, #62).
+    tree serves that package and is left with an older build of it (omx-clap-libs -> omx-clap-contract, #62); or
+  - a noarch package of the same source that is itself held to the quick trees pins it exactly, and a view outside them
+    keeps an older build of that package, which pins an older build of it (plugin-hostd-protocol 0.27.0: the contract
+    asked for nothing and went to noarch/, python3-plugin-hostd-protocol, which pins it, needed the x86_64 library; the
+    aarch64 view kept python3- 0.24.1, which pins the contract at 0.24.1, beside the contract 0.27.0).
 Only such a package belongs in the quick architecture trees of a quick release; every other one in fedora/<release>/noarch.
 
   noarch-views.py place <tree> <rpm dir>        one line per noarch binary package of <rpm dir>: <file> TAB noarch, or
@@ -188,6 +192,34 @@ def names_of(pkgs):
     return {n for p in pkgs for n, _f, _v in p.provides}
 
 
+def quick_arches(rel):
+    """The architectures whose trees a quick release of fedora/<rel> places a held noarch package in.
+    PRE:  release-matrix/quick.txt beside this action is readable (it is the only place the quick set is written).
+    POST: every architecture of its 'rpm <rel> <arch>' lines, and no other; empty when it names no rpm cell of <rel>."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "release-matrix", "quick.txt")
+    with open(path, encoding="utf-8") as f:
+        cells = [line.split() for line in f if not line.startswith("#")]
+    return {c[2] for c in cells if len(c) == 3 and c[:2] == ["rpm", rel]}
+
+
+def left_by_held(q, held, common, own, served_in):
+    """The views that would keep an older build of a held noarch package beside a newer <q> it does not fit.
+    PRE:  <held> are noarch packages placed in the trees of <served_in> alone; <own> maps an architecture to its tree's
+          packages and <common> is noarch/, both without what the run places.
+    POST: one line per architecture outside <served_in> whose newest build of a package of <held>, of <q>'s source and
+          pinning <q> exactly, is another build that pins <q>'s name at another version; empty when there is none."""
+    pinners = [p for p in held if p.sourcerpm == q.sourcerpm and p.pins(q.name) == q.vr]
+    left = []
+    for a in sorted(set(own) - set(served_in)):
+        for p in pinners:
+            last = max((s for s in common + own[a] if s.name == p.name), key=_Key, default=None)
+            if last is not None and last.vr != p.vr and last.pins(q.name) not in (None, q.vr):
+                left.append(f"{a} ({p.name} {p.vr} pins it exactly and is held to the quick trees; "
+                            f"{a} keeps {last.vr}, which pins {q.name} {last.pins(q.name)})")
+                break
+    return left
+
+
 def left_by_pin(q, pinners, own, built):
     """The architecture trees that serve an arch package pinning <q>'s name exactly but no build of it pinning <q>."""
     left = []
@@ -203,6 +235,10 @@ def left_by_pin(q, pinners, own, built):
 
 
 def place(tree, rpm_dir):
+    """Print where each noarch binary package of <rpm_dir> goes: noarch/, or the quick trees with the reason.
+    PRE:  <tree> is the channel before the run; REPO_ARCHES names the architectures it lays out.
+    POST: one line per noarch package. After the run no view installs less than before it: a package goes to noarch/ only
+          when every view can install it and no view keeps an older build of a package that pins it exactly."""
     run = []
     for root, _dirs, files in os.walk(rpm_dir):
         run += [Pkg(os.path.join(root, f)) for f in sorted(files) if f.endswith(".rpm")]
@@ -228,6 +264,7 @@ def place(tree, rpm_dir):
                 built.setdefault(p.name, set()).add(p.arch)
         # a fixed point: a noarch package of the run held to the quick trees is not in noarch/ for the others to lean on
         shared = {p.path for p in noarch}
+        quick = quick_arches(rel)
         while True:
             changed = False
             for q in noarch:
@@ -242,7 +279,8 @@ def place(tree, rpm_dir):
                         break
                 if not why:
                     pinners = [p for p in pkgs if p.arch != "noarch" and p.sourcerpm == q.sourcerpm and p.pins(q.name) == q.vr]
-                    left = left_by_pin(q, pinners, own, built)
+                    held = [p for p in noarch if p.path not in shared]
+                    left = left_by_pin(q, pinners, own, built) or left_by_held(q, held, common, own, quick)
                     if left:
                         why = f"fedora/{rel}/{left[0]}"
                 if why:
@@ -259,7 +297,9 @@ def place(tree, rpm_dir):
 
 
 def judge(tree, names):
-    """One line per unexplained difference of the newest noarch build across the architecture views of a release."""
+    """One line per unexplained difference of the newest noarch build across the architecture views of a release.
+    PRE:  <tree> is a channel tree; <names> are the noarch packages to judge, None for all of them.
+    POST: a difference `place` makes on purpose (the reasons at the head of this file) gives no line; every other one does."""
     out = []
     fedora = os.path.join(tree, "fedora")
     skip = frozen("rpm")
@@ -296,9 +336,11 @@ def judge(tree, names):
                 # them at another build is left behind by design until it is built there
                 pinners = [p for p in own.get(top_tree, []) if p.arch != "noarch" and p.sourcerpm == top.sourcerpm
                            and p.pins(name) == top.vr]
+                beside = [p for p in own.get(top_tree, []) if p.path in held]
                 explained[name] = [a for a in lower
                                    if View(views[a] + spread, channel_names).missing(top)
-                                   or left_by_pin(top, pinners, {a: own[a]}, {})]
+                                   or left_by_pin(top, pinners, {a: own[a]}, {})
+                                   or left_by_held(top, beside, common, {a: own[a]}, ())]
             now = {top.path for name, (top, _n, lower) in skew.items() if explained[name]}
             if now <= held:
                 break

@@ -16,7 +16,7 @@ ms=$here/packaging/backport/make-source.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
-BACKPORTS=(pipewire:utopia-team)
+BACKPORTS=(pipewire:utopia-team invada-studio-plugins-lv2:debian)
 
 ok() { echo "ok      $1"; }
 bad() { echo "FAILED  $1"; failures=$((failures + 1)); }

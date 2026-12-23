@@ -8,7 +8,8 @@ name: Debian backport DEBs
 # does what it is carried for (packaging/<name>/check.sh, with the packages packaging/<name>/check-deps names); runs the
 # package's proof (tests/<name>-backport.sh); and publishes it into deb/ of the Pages repository. Released by a tag,
 # once per change: a published version is never rebuilt with new bytes. packaging/<name>/README.md says when it goes
-# away. The packages: pipewire (the jack_client_close fix trixie's 1.4.2 lacks). jackd2 keeps its own release workflow
+# away. The packages: pipewire (the jack_client_close fix trixie's 1.4.2 lacks) and invada-studio-plugins-lv2 (trixie's
+# own version, with libmvec linked on amd64). jackd2 keeps its own release workflow
 # (jackd2-deb.yml, the DEBs and the fc45 RPM of trixie's own jack2 with the metadata fix).
 #
 # A push of a tag `<name>-*` publishes <name>; a run by hand is a dry run of the package it names: it builds and
@@ -17,13 +18,13 @@ name: Debian backport DEBs
 
 on:
   push:
-    tags: ['pipewire-*']
+    tags: ['pipewire-*', 'invada-studio-plugins-lv2-*']
   workflow_dispatch:
     inputs:
       package:
         description: the backport to build (a directory of packaging/ with a make-source.sh and a <name>-trixie pin)
         type: choice
-        options: [pipewire]
+        options: [pipewire, invada-studio-plugins-lv2]
         default: pipewire
       matrix:
         description: "'quick' builds the quick set alone, 'full' the whole matrix; empty: what the organisation variable OMX_RELEASE_MATRIX says, and the quick set without it (.github/actions/release-matrix/quick.txt)"

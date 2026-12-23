@@ -15,12 +15,11 @@
 # A commit with an offending field is dropped from the count when ../upstream-exempt/upstream-exempt.sh says U is on the exact list,
 # not rewritten, fetched, and the commit an ancestor of it; every other commit, our merge commits included, keeps every field.
 # --head-ref H (the pull request's head branch; default none: every commit of the range is judged): a commit of the range
-# already reachable from a PUBLIC ref of this repository (refs/remotes/origin/* other than origin/H and a wave's train
-# branches origin/wave/*/train/*, and refs/tags/*,
-# as a fetch-depth 0 checkout leaves them) is published history folded in by a merge: it was judged when it was pushed,
-# so it is named as published and not judged again (#269, omx-clap-core#213). Every commit reachable only from the head
-# is judged in full. A range tip that is itself reachable from those refs is exit 2: the head is misnamed or pushed
-# under a second name, and nothing of the pull request would be judged.
+# already reachable from a PUBLIC ref of this repository (refs/remotes/origin/* and refs/tags/*, as a fetch-depth 0
+# checkout leaves them) is published history folded in by a merge: it was judged when it was pushed, so it is named as
+# published and not judged again (#269, omx-clap-core#213). Every other commit is judged in full. A ref that says nothing
+# about the history of the head is no public ref here (published_refs): origin/H itself, a ref that contains the head (a
+# second name of it, the next branch of a stack, a tag on it) and a candidate of the merge tools.
 set -euo pipefail
 
 verified_of() { # sha -> "<verified> <reason>" from the GitHub API
@@ -31,14 +30,20 @@ ex=$(dirname "${BASH_SOURCE[0]}")/../upstream-exempt/upstream-exempt.sh
 UPSTREAM_URL=
 HEAD_REF=
 ex_state=; ex_reason=
-# the public refs of this repository, minus the pull request's own head branch and the devel waves' train branches
-# (wave/<wave>/train/<repo>/<n>: a candidate merge of the wave's pull request heads, pushed while their checks may still
-# run, never published history; counting one turned the head it carries into "pushed under a second name", n29 omx-dsp#222)
-# (one per line); nothing without --head-ref
+# the branches the merge tools push to have a pull request's head checked: a wave's train (wave/<wave>/train/<repo>/<n>, mtrain on the
+# forge), a train of pull requests (train/<name>) and a retry of a run (ci-retry/<repo>-<pr>-<n>). They are pushed while the checks of the
+# heads they carry may still run or be red, and one that is left behind holds an OLDER head: never published history (n29 omx-dsp#222)
+CANDIDATES='^refs/remotes/origin/(wave/[^/]+/m?train|train|ci-retry)/'
+# published_refs <head>: the refs of this repository whose history was judged when it was pushed, one per line; nothing without
+# --head-ref. Not among them: the pull request's own branch, wherever it stands; a CANDIDATES branch; and every ref that contains <head>,
+# which holds it because it was made from it: the retry of a run, a -wip twin, the next branch of a stack, a tag on the head, or the own
+# branch when --head-ref is misnamed. Counting one of those left nothing to judge.
+# PRE: <head> names a commit. POST: no ref of the answer reaches <head>. Exit 2 when the refs cannot be read.
 published_refs() {
   [ -n "$HEAD_REF" ] || return 0
-  git for-each-ref --format='%(refname)' refs/remotes/origin refs/tags | grep -vxF "refs/remotes/origin/$HEAD_REF" \
-    | grep -v '^refs/remotes/origin/wave/[^/]*/train/' || true
+  local refs
+  refs=$(git for-each-ref --no-contains "$1" --format='%(refname)' refs/remotes/origin refs/tags) || return 2
+  printf '%s\n' "$refs" | grep -vxF "refs/remotes/origin/$HEAD_REF" | grep -vE "$CANDIDATES" || true
 }
 # exempt <sha>: the upstream exemption (upstream-exempt.sh, the one source) for a commit that has offending fields; lazy, so a clean
 # range fetches nothing, and with no --upstream-url there is no exemption at all
@@ -49,19 +54,22 @@ exempt() {
   fi
   [ "$ex_state" = ok ] && "$ex" holds "$1"
 }
-check() { # author-email committer-email range
-  local want_a=$1 want_c=$2 range=$3 shas sha ae ce v reason bad=0 n=0 hits cb exempted=0 published=0 all refs
+# check <author-email> <committer-email> <range>: judge every commit of the range that is not published history.
+# PRE: GH_REPO is set. POST: exit 0 only when every judged commit has both emails and is verified, and the head of a range that is not
+# empty is among the judged; exit 1 names each offending commit; exit 2 when a commit, a ref or the API cannot be read.
+check() {
+  local want_a=$1 want_c=$2 range=$3 shas sha ae ce v reason bad=0 n=0 hits cb exempted=0 published=0 all refs head
   all=$(git rev-list "$range") || { echo "commit-identity-check: cannot read range $range" >&2; return 2; }
   shas=$all
-  refs=$(published_refs)
+  head=$(git rev-parse --verify -q "${range##*..}^{commit}") || { echo "commit-identity-check: the range $range names no head" >&2; return 2; }
+  refs=$(published_refs "$head") || { echo "commit-identity-check: cannot read the refs that do not contain $head" >&2; return 2; }
   if [ -n "$refs" ] && [ -n "$all" ]; then
     # shellcheck disable=SC2086 # one ref per word: refnames carry no spaces
     shas=$(git rev-list "$range" --not $refs) || { echo "commit-identity-check: cannot read range $range minus the public refs" >&2; return 2; }
-    # shellcheck disable=SC2086 # as above
-    if [ -z "$(git rev-list -1 "${range##*..}" --not $refs)" ]; then
-      echo "commit-identity-check: the head ${range##*..} is reachable from a public ref other than origin/$HEAD_REF: the head ref is misnamed or pushed under a second name, and nothing would be judged" >&2
-      return 2
-    fi
+    case $'\n'"$shas"$'\n' in *$'\n'"$head"$'\n'*) ;; *) # the POST of published_refs
+      echo "commit-identity-check: the head itself would not be judged: a ref counted as public reaches $head" >&2
+      return 2 ;;
+    esac
     for sha in $all; do
       case $'\n'"$shas"$'\n' in *$'\n'"$sha"$'\n'*) ;; *) echo "$sha: published (reachable from a public ref of this repository): judged when it was pushed, not here"; published=$((published + 1)) ;; esac
     done

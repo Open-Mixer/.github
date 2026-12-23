@@ -25,9 +25,10 @@ The source is Debian's packaging repository, untouched, at the commit of the `ja
 `.github/pins.txt`. No bookworm package is built, by the owner ruling of 2026-11-16 that no release is built for
 bookworm; the patch applies to bookworm's 1.9.21 as well, and a `jackd2-bookworm` pin is all a bookworm build would
 need. `make-source.sh` lays it out, appends the patch to `debian/patches/series` and adds a
-`<Debian version>+omx1` changelog entry. That version sorts above the Debian build it replaces, and also
-above a trixie stable update of the same upload (`+deb13u1` sorts below `+omx1`). A stable update of
-jackd2 therefore moves the pin here, or this build would hide it. The deb-deps action builds it with Debian's own `debian/`. Lintian fails on an error
+`<Debian version>+deb<N>u0omx1` changelog entry (`version.sh`). That version sorts above the Debian build it
+replaces and below a trixie stable update of the same upload (`+deb13u1`), so Debian's update always
+installs. A build published as `<Debian version>+omx1` is withdrawn; it sorts above this one, so a machine
+that has it moves by `apt install jackd2=<version>`, once. The deb-deps action builds it with Debian's own `debian/`. Lintian fails on an error
 only, because the warnings in Debian's packaging are Debian's to fix. The packages are `jackd2`,
 `libjack-jackd2-0`, `libjack-jackd2-dev` and `jackd2-firewire`. A tag `jackd2-*` publishes them through
 `.github/workflows/jackd2-deb.yml`.

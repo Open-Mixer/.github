@@ -42,7 +42,25 @@ check "the patch touches jack2's metadata and engine only" \
     test "$(grep '^+++ ' "$patch" | sort | tr '\n' ' ')" = "+++ b/common/JackEngine.cpp +++ b/common/JackMetadata.cpp +++ b/common/JackMetadata.h "
 
 check "make-source.sh, make-spec.sh and check.sh are executable" test -x "$pkg/make-source.sh" -a -x "$pkg/make-spec.sh" -a -x "$pkg/check.sh"
-check "the version is the Debian one plus +omx1" grep -q '(\$version+omx1)' "$pkg/make-source.sh"
+check "make-source.sh writes the version version.sh derives, never +omx1" sh -c 'grep -q "version=\$(jackd2_version " "$1" && ! grep -q "+omx1)" "$1"' _ "$pkg/make-source.sh"
+# the version: the ruled +deb<N>u0omx1 form, between Debian's own build and its first stable update (dpkg's own order)
+if command -v dpkg >/dev/null; then
+    # shellcheck source=packaging/jackd2/version.sh
+    . "$pkg/version.sh"
+    v=$(jackd2_version 1.9.22~dfsg-4 13 2>"$work/verr")
+    check "1.9.22~dfsg-4 on Debian 13 is 1.9.22~dfsg-4+deb13u0omx1" test "$v" = 1.9.22~dfsg-4+deb13u0omx1
+    check "  ... above Debian's 1.9.22~dfsg-4" dpkg --compare-versions "$v" gt 1.9.22~dfsg-4
+    check "  ... below Debian's first stable update 1.9.22~dfsg-4+deb13u1" dpkg --compare-versions "$v" lt 1.9.22~dfsg-4+deb13u1
+    # sabotage: the retired +omx1 mark hides Debian's stable update and is refused, named
+    if JACKD2_MARK=+omx1 jackd2_version 1.9.22~dfsg-4 13 >/dev/null 2>"$work/verr"; then
+        bad "the retired +omx1 mark is refused (it sorts above Debian's stable update)"
+    else
+        check "the retired +omx1 mark is refused (it sorts above Debian's stable update)" grep -q "does not sort below Debian's first stable update 1.9.22~dfsg-4+deb13u1" "$work/verr"
+    fi
+    if jackd2_version 1.9.22 13 >/dev/null 2>&1; then bad "a version without a Debian revision is refused"; else ok "a version without a Debian revision is refused"; fi
+else
+    bad "the version order: no dpkg here (it is measured, never skipped)"
+fi
 check "the workflow builds trixie" grep -q "releases: '\[\"trixie\"\]'" "$wf"
 check "the workflow gives jackd room in /dev/shm" test "$(grep -c -- '--shm-size=1g' "$wf")" -ge 2
 check "the workflow builds fc45 RPMs" grep -q "releases: '\[\"45\"\]'" "$wf"

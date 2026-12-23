@@ -200,30 +200,58 @@ mk $C $C false "new, authored by the committer"; nb=$sha; git update-ref refs/re
 rc=0; runp >"$tmp/out" || rc=$?
 [ "$rc" = 1 ] && grep -q "^$nb: \[author-email\] $C" "$tmp/out" && [ "$(grep -c '^[0-9a-f]\{40\}: \[' "$tmp/out")" = 2 ] \
   || fail "the new bad commit was not the only one refused (rc $rc): $(cat "$tmp/out")"
-# a misnamed head ref would publish the head itself: exit 2, never a pass
-rc=0; HR=nosuch runp >"$tmp/out" 2>&1 || rc=$?
-[ "$rc" = 2 ] && grep -q 'the head ref is misnamed' "$tmp/out" || fail "a misnamed head ref gave $rc: $(cat "$tmp/out")"
-# a devel wave's train branch carrying the head is a candidate, not a publication: the head is still judged, never exit 2
-git update-ref refs/remotes/origin/wave/w1/train/r/2 HEAD
-rc=0; runp >"$tmp/out" 2>&1 || rc=$?
-[ "$rc" = 1 ] && grep -q "^$nb: \[author-email\] $C" "$tmp/out" || fail "a train ref holding the head changed the verdict (rc $rc): $(cat "$tmp/out")"
-# SABOTAGE (train): the train exclusion removed: the head reads as pushed under a second name, exit 2
-sed "s#grep -v '^refs/remotes/origin/wave/\\[^/\\]\\*/train/'#cat#" "$chk" > "$tmp/sabt.sh"; chmod +x "$tmp/sabt.sh"
-! grep -q 'origin/wave/\[' "$tmp/sabt.sh" || fail "sabotage setup: the train exclusion was not removed"
-rc=0; CHK=$tmp/sabt.sh runp >/dev/null 2>&1 || rc=$?
-[ "$rc" = 2 ] || fail "sabotage train: with the train ref counted as public the head should read misnamed (exit 2), got $rc"
-git update-ref -d refs/remotes/origin/wave/w1/train/r/2
-# SABOTAGE: (1) the head branch not excluded from the public refs: the new bad commit is no longer refused (rc 1 arm red);
-# (2) that and the misnamed-head guard removed: the new bad commit passes outright
+# a ref that CONTAINS the head says nothing about it: a second name of the same commit (the forge's retry of a run pushes the head to
+# ci-retry/<repo>-<pr>-<n>, a -wip twin), the next branch of a stack, a tag put on it, and the own branch when --head-ref names none.
+# Each of them left the check at exit 2, so no retry and no lower lane of a stack could be green (34 forge runs, 2026-12-20..23).
+# holds <label> <ref> <head-ref>: with <ref> holding the head, the bad head is refused by name and a good head passes
+holds() {
+  git update-ref "$2" "$above"
+  rc=0; HR=$3 runp >"$tmp/out" 2>&1 || rc=$?
+  [ "$rc" = 1 ] && grep -q "^$nb: \[author-email\] $C" "$tmp/out" && [ "$(grep -c '^[0-9a-f]\{40\}: \[' "$tmp/out")" = 2 ] \
+    || fail "$1: the bad head was not refused by name (rc $rc): $(cat "$tmp/out")"
+  git checkout -q good; git update-ref refs/remotes/origin/pr good; git update-ref "$2" "$goodabove"
+  rc=0; HR=$3 runp >"$tmp/out" 2>&1 || rc=$?
+  [ "$rc" = 0 ] && grep -q '^commit-identity-check: 4 commits, 0 offending fields, 3 published' "$tmp/out" \
+    || fail "$1: a good head was not judged and passed (rc $rc): $(cat "$tmp/out")"
+  git checkout -q pr; git update-ref refs/remotes/origin/pr pr; git update-ref -d "$2"
+}
+git branch good HEAD~1; git checkout -q good; mk $A $C true "good head"; gh1=$sha
+git checkout -q -b goodup; mk $A $C true "next of the stack on the good head"; gu=$sha
+git checkout -q pr; git checkout -q -b badup; mk $A $C true "next of the stack on the bad head"; bu=$sha; git checkout -q pr
+above=$nb goodabove=$gh1; holds "the retry's second name" refs/remotes/origin/ci-retry/r-1-1 pr
+above=$nb goodabove=$gh1; holds "a twin branch" refs/remotes/origin/pr-wip pr
+above=$bu goodabove=$gu; holds "the next branch of a stack" refs/remotes/origin/upper pr
+above=$nb goodabove=$gh1; holds "a tag on the head" refs/tags/v-new pr
+above=$nb goodabove=$gh1; holds "a misnamed head ref" refs/remotes/origin/any nosuch
+# an OLDER head of the pull request, held by its own branch (a stale tracking ref) or by a candidate the merge tools pushed (a train of
+# the wave or of the forge, a retry): the commits up to it are the pull request's own and are judged, never read as published
+git checkout -q pr; mk $A $C true "a good commit on top of the bad one"; top=$sha
+older() { # <ref>: with <ref> at the older, bad head, the bad commit is still refused by name
+  git update-ref "$1" "$nb"; rc=0; runp >"$tmp/out" 2>&1 || rc=$?
+  [ "$1" = refs/remotes/origin/pr ] || git update-ref -d "$1"
+  [ "$rc" = 1 ] && grep -q "^$nb: \[author-email\] $C" "$tmp/out"
+}
+CANDS='wave/w1/train/r/2 wave/w1/mtrain/r/2 train/n1-r-1 ci-retry/r-1-1'
+for r in pr $CANDS; do older "refs/remotes/origin/$r" || fail "an older head held by origin/$r was read as published (rc $rc): $(cat "$tmp/out")"; done
+# SABOTAGE: each exclusion removed from a copy turns its arms red
+older refs/remotes/origin/pr || fail "sabotage setup: the older head at origin/pr"
 sed 's/| grep -vxF "refs\/remotes\/origin\/\$HEAD_REF"//' "$chk" > "$tmp/sab1.sh"; chmod +x "$tmp/sab1.sh"
-! grep -q 'grep -vxF' "$tmp/sab1.sh" || fail "sabotage setup: the exclusion was not removed"
-rc=0; CHK=$tmp/sab1.sh runp >/dev/null 2>&1 || rc=$?
-[ "$rc" != 1 ] || fail "sabotage 1: with the head branch counted as public the new bad commit was still refused"
-sed '/the head ref is misnamed/{n;d}' "$tmp/sab1.sh" > "$tmp/sab2.sh"; chmod +x "$tmp/sab2.sh"
-rc=0; CHK=$tmp/sab2.sh runp >/dev/null 2>&1 || rc=$?
-[ "$rc" = 0 ] || fail "sabotage 2: with the exclusion and the guard removed the new bad commit should (wrongly) pass, got $rc"
-rc=0; HR=nosuch CHK=$tmp/sab2.sh runp >/dev/null 2>&1 || rc=$?
-[ "$rc" = 0 ] || fail "sabotage 2: with the guard removed a misnamed head should (wrongly) pass, got $rc"
+! grep -q 'grep -vxF' "$tmp/sab1.sh" || fail "sabotage setup: the own branch's exclusion was not removed"
+CHK=$tmp/sab1.sh; ! older refs/remotes/origin/pr || fail "sabotage 1: with the own branch counted as public its older bad commit was still refused"
+sed "s/^CANDIDATES=.*/CANDIDATES='^nothing\$'/" "$chk" > "$tmp/sab2.sh"; chmod +x "$tmp/sab2.sh"
+grep -q "^CANDIDATES='^nothing" "$tmp/sab2.sh" || fail "sabotage setup: the candidates' exclusion was not removed"
+CHK=$tmp/sab2.sh; git update-ref refs/remotes/origin/pr "$top"
+for r in $CANDS; do ! older "refs/remotes/origin/$r" || fail "sabotage 2: with $r counted as public its older bad commit was still refused"; done
+# (3) refs that contain the head counted as public: the guard on the answer stops it (exit 2, never a pass); (4) without the guard too, it passes
+sed 's/ --no-contains "\$1"//' "$chk" > "$tmp/sab3.sh"; chmod +x "$tmp/sab3.sh"
+! grep -q 'for-each-ref --no-contains' "$tmp/sab3.sh" || fail "sabotage setup: --no-contains was not removed"
+git reset -q --hard "$nb"; git update-ref refs/remotes/origin/pr "$nb"; git update-ref refs/remotes/origin/pr-wip "$nb"
+rc=0; CHK=$tmp/sab3.sh runp >/dev/null 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail "sabotage 3: with a second name counted as public the guard should stop the check (exit 2), got $rc"
+sed '/the head itself would not be judged/{n;d}' "$tmp/sab3.sh" > "$tmp/sab4.sh"; chmod +x "$tmp/sab4.sh"
+rc=0; CHK=$tmp/sab4.sh runp >/dev/null 2>&1 || rc=$?
+[ "$rc" = 0 ] || fail "sabotage 4: with the guard removed too the bad head should (wrongly) pass, got $rc"
+git update-ref -d refs/remotes/origin/pr-wip
 CHK=; HR=
-echo "published history: folded old and tagged commits pass, named; a new bad commit on top is refused; a misnamed head is exit 2; a train ref holding the head changes nothing; each guard removed turns its arm red"
+echo "published history: folded old and tagged commits pass, named; a new bad commit on top is refused; a head held by a second name, a stack, a tag or a misnamed head ref is judged; an older head held by the own branch or a candidate is judged; each exclusion and the guard removed turns its arm red"
 echo PASS

@@ -1,0 +1,40 @@
+Description: link libm after the static libraries, so libmvec is linked
+ With -O3 -ffast-math, gcc vectorises the exp() calls in plugin/library/common.c
+ into the glibc libmvec SSE variant _ZGVbN2v_exp on amd64. That reference lives in
+ libinv_common.a, which the plugins and GUIs link AFTER -lm. libm.so is a linker
+ script, GROUP ( libm.so.6 AS_NEEDED ( libmvec.so.1 ) ), and ld keeps libmvec only
+ when a reference to it is already pending when it reads libm.so. At that point
+ nothing references libmvec yet, so ld drops it. Because the link uses -shared,
+ the reference from libinv_common.a is then left undefined without an error.
+ Every inv_*.so that uses common.c (all nine plugins and inv_compressor_gui.so,
+ inv_erreverb_gui.so) has only libc.so.6 and libm.so.6 in NEEDED, and dlopen
+ fails with "undefined symbol: _ZGVbN2v_exp" (jalv, any LV2 host).
+ The arm64 build of the same version loads; it was not examined here.
+ Linking -lc -lm after the static libraries makes ld see the pending reference,
+ so libmvec.so.1 lands in NEEDED.
+Author: Pau Aliagas <linuxnow@gmail.com>
+Forwarded: not-yet
+Last-Update: 2026-12-11
+---
+--- a/plugin/Makefile
++++ b/plugin/Makefile
+@@ -22,7 +22,7 @@
+ CC		=	gcc
+ LD		=	$(CC)
+ CFLAGS		+=	-I. -O3 -Wall -fomit-frame-pointer -fstrength-reduce -funroll-loops -ffast-math -c -fPIC -DPIC
+-LDFLAGS		+=	-shared -Llibrary -lc -lm  -linv_common -fPIC -DPIC
++LDFLAGS		+=	-shared -Llibrary -linv_common -lc -lm -fPIC -DPIC
+ 
+ PLUGINS		=	inv_compressor.so \
+                         inv_delay.so \
+--- a/plugingui/Makefile
++++ b/plugingui/Makefile
+@@ -23,7 +23,7 @@ CC		=	gcc
+ LD		=	$(CC)
+ PKG_CONFIG	?=	pkg-config
+ CFLAGS		+=	-I. `$(PKG_CONFIG) --cflags cairo gtk+-2.0` -O3 -Wall -fomit-frame-pointer -fstrength-reduce -funroll-loops -ffast-math -c -fPIC -DPIC
+-LDFLAGS		+=	-shared -Lwidgets -L../plugin/library -lc -lm -linv_widgets -linv_common `$(PKG_CONFIG) --libs cairo gtk+-2.0` -fPIC -DPIC
++LDFLAGS		+=	-shared -Lwidgets -L../plugin/library -linv_widgets -linv_common -lc -lm `$(PKG_CONFIG) --libs cairo gtk+-2.0` -fPIC -DPIC
+ 
+ 
+ GUIS		=	inv_compressor_gui.so \

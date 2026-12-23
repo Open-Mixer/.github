@@ -39,10 +39,13 @@ check "Debian's jackd2 $debian_version leaks (positive control)" 1
 "$here/.github/actions/deb-deps/build.sh" "$work/ours" jackd2 >"$work/build.log" 2>&1 \
     || { tail -40 "$work/build.log"; bad "our jackd2 builds"; exit 1; }
 ours=$(dpkg-query -W -f='${Version}' jackd2)
-if dpkg --compare-versions "$ours" gt "$debian_version" && [ "$ours" = "$debian_version+omx1" ]; then
+# shellcheck source=packaging/jackd2/version.sh
+. "$here/packaging/jackd2/version.sh"
+want=$(jackd2_version "$debian_version" "$(. /etc/os-release && echo "${VERSION_ID%%.*}")")
+if dpkg --compare-versions "$ours" gt "$debian_version" && [ "$ours" = "$want" ]; then
     ok "ours, $ours, sorts above Debian's $debian_version"
 else
-    bad "ours, $ours, is not $debian_version+omx1 above Debian's"
+    bad "ours, $ours, is not $want above Debian's"
 fi
 check "ours releases what dead clients leave" 0
 

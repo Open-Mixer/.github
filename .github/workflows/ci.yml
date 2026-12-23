@@ -646,7 +646,7 @@ jobs:
       - run: tests/jackd2-package.sh
 
   debian-backport-package:
-    name: the Debian backports (pipewire), their pins, their version form and their release workflow
+    name: the Debian backports (pipewire, invada-studio-plugins-lv2), their pins, their version form and their release workflow
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

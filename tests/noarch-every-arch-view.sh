@@ -15,7 +15,11 @@
 #   - omx-dsp-contract stays in fedora/45/x86_64 alone, and the aarch64 view does not offer it;
 #   - the check: a publish whose placement leaves omx-contract-devel in the x86_64 tree alone (the old placement, forced
 #     by a copy of the actions) is refused, naming the package and both views' newest builds, and nothing is signed;
-#   - a full run (MATRIX_SET=full) of the same packages passes the check.
+#   - a full run (MATRIX_SET=full) of the same packages passes the check;
+#   - a noarch package that asks for nothing, but which a noarch sibling held to the quick trees pins exactly, is held with
+#     it where the other view keeps that sibling's older build (plugin-hostd-protocol 0.27.0, 2026-12-24: the contract
+#     went to noarch/ and the aarch64 view kept python3-plugin-hostd-protocol 0.24.1, which pins the contract 0.24.1);
+#     a sibling nothing held pins, and one whose pinning package the other view never served, still go to noarch/.
 #
 #   noarch-every-arch-view.sh   in a Fedora container with rpm-build rpm-sign createrepo_c python3-rpm python3-pyyaml gnupg2 pinentry findutils zstd dnf5
 set -euo pipefail
@@ -147,4 +151,44 @@ cp "$work/r3a"/omx-contract-3.21.0-1.fc45.aarch64.rpm "$work/r3/"
 publish "$actions" full "$work/r3" > "$work/log" 2>&1 || { cat "$work/log"; fail "a full run of the same packages was refused"; }
 [ "$(newest aarch64 omx-dsp-contract)" = 0.34.0-1.fc45 ] || fail "the full run did not serve omx-dsp-contract to aarch64"
 ok "full run: every view serves the same newest builds, the check passes"
+
+# ---- 4. a noarch package pinned by a noarch sibling that is held to the quick trees (plugin-hostd-protocol 0.27.0)
+# host <version> <arch>: host-lib needs an architecture; python3-host and nodejs-host pin it and host-contract, which
+# asks for nothing; host-langpack pins the contract alone; host-data is pinned by nobody. From 2.0 on there are also
+# python3-host-new, which pins host-lib, and host-new-data, which python3-host-new alone pins
+host() {
+    local v=$1-1.fc45 new=()
+    [ "$1" = 1.0 ] || new=('%package -n python3-host-new' 'Summary: t' 'BuildArch: noarch' "Requires: host-lib = $v" \
+        "Requires: host-new-data = $v" '%description -n python3-host-new' 'd' '%files -n python3-host-new' \
+        '%package new-data' 'Summary: t' 'BuildArch: noarch' '%description new-data' 'd' '%files new-data')
+    spec "$work/host-$1.spec" 'Name: host' "Version: $1" 'Release: 1.fc45' 'Summary: t' 'License: MIT' '%description' 'c' \
+        '%package lib' 'Summary: t' '%description lib' 'd' '%files lib' \
+        '%package contract' 'Summary: t' 'BuildArch: noarch' '%description contract' 'd' '%files contract' \
+        '%package data' 'Summary: t' 'BuildArch: noarch' '%description data' 'd' '%files data' \
+        '%package langpack' 'Summary: t' 'BuildArch: noarch' "Requires: host-contract = $v" '%description langpack' 'd' '%files langpack' \
+        '%package -n python3-host' 'Summary: t' 'BuildArch: noarch' "Requires: host-lib = $v" "Requires: host-contract = $v" \
+        '%description -n python3-host' 'd' '%files -n python3-host' \
+        '%package -n nodejs-host' 'Summary: t' 'BuildArch: noarch' "Requires: host-lib = $v" "Requires: host-contract = $v" \
+        '%description -n nodejs-host' 'd' '%files -n nodejs-host' ${new[@]+"${new[@]}"}
+    echo "$work/host-$1.spec"
+}
+restore
+build "$(host 1.0)" "$work/r4" x86_64
+build "$(host 1.0)" "$work/r4a" aarch64
+cp "$work/r4a"/host-lib-1.0-1.fc45.aarch64.rpm "$work/r4/"
+publish "$actions" full "$work/r4" > "$work/log" 2>&1 || { cat "$work/log"; fail "host 1.0, built for both architectures, was refused"; }
+build "$(host 2.0)" "$work/r5" x86_64
+publish "$actions" quick "$work/r5" > "$work/log" 2>&1 || { cat "$work/log"; fail "the quick run of host 2.0 was refused"; }
+rm -rf "$work"/dnf-*
+for p in host-contract python3-host nodejs-host host-langpack; do
+    x86=$(newest x86_64 "$p") arm=$(newest aarch64 "$p")
+    [ "$x86 $arm" = "2.0-1.fc45 1.0-1.fc45" ] || { cat "$work/log"; fail "$p: the x86_64 view offers '$x86' and the aarch64 view '$arm', not 2.0 and 1.0: the aarch64 view keeps python3-host 1.0, which pins host-contract 1.0"; }
+done
+grep -q 'quick trees alone for host-contract-2.0-1.fc45.noarch.rpm: .*aarch64 keeps 1.0-1.fc45, which pins host-contract 1.0-1.fc45' "$work/log" || { cat "$work/log"; fail "the log does not say why host-contract stays in the quick trees"; }
+ok "quick run: host-contract, pinned by the held python3-host and nodejs-host, is held with them; aarch64 keeps the four at 1.0"
+for p in host-data host-new-data; do
+    [ -f "$tree/fedora/45/noarch/$p-2.0-1.fc45.noarch.rpm" ] && [ ! -e "$tree/fedora/45/x86_64/$p-2.0-1.fc45.noarch.rpm" ] || { cat "$work/log"; fail "$p 2.0 is not in fedora/45/noarch alone"; }
+    [ "$(newest aarch64 "$p")" = 2.0-1.fc45 ] || fail "the aarch64 view does not offer $p 2.0"
+done
+ok "quick run: host-data (nothing held pins it) and host-new-data (aarch64 never served what pins it) go to fedora/45/noarch"
 echo "noarch-every-arch-view: all passed"
