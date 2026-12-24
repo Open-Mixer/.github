@@ -7,9 +7,11 @@
 # and every bare BuildRequires of an installed OpenMixer package its installed version; it leaves a third-party package
 # (installed from Fedora, even one our channel also serves), a versioned name, a macro, a capability, a rich dependency
 # and a name nobody of ours serves as they are. floors.sh check fails a built package requiring an OpenMixer package,
-# installed or served, with no version and passes one with its floor. rpm and dnf are fakes.
+# installed or served, with no version and passes one with its floor. A name with the architecture on it (<name>%{?_isa},
+# built <name>(x86-64)) is that package: floored with the macro kept, refused when it is bare. rpm and dnf are fakes.
 # Sabotage: apply that writes no floor turns the omx-contract arm red; a served() that answers nothing turns the
-# runtime-only arm red; a string sort in place of sort -V picks 0.23.9.
+# runtime-only arm red; a string sort in place of sort -V picks 0.23.9; a floors.sh that takes <name>%{?_isa} for no package
+# leaves it bare and passes the built one.
 #
 #   tests/build-rpm-floors.sh
 set -euo pipefail
@@ -55,6 +57,8 @@ BuildRequires: omx-contract
 Requires: plugin-hostd-contract
 Requires: clap-devel, only-fedora
 BuildRequires: plugin-hostd-contract
+Requires: omx-contract%{?_isa}, python3%{?_isa}
+Requires: omx-contract%{?_isa} = %{version}-%{release}
 X
 cp "$work/spec" "$work/spec.orig"
 bash "$F" apply "$work/spec" > "$work/out"
@@ -63,12 +67,13 @@ grep -qx 'Requires: omx-dsp-wasm >= 0.34.2, python3' "$work/spec" || fail "a lis
 grep -qx 'Requires: boot-contract >= 0.1.0' "$work/spec" || fail "a local-file sibling (@commandline) got no floor"
 grep -qx 'BuildRequires: omx-contract >= 0.23.2' "$work/spec" || fail "an installed BuildRequires of ours got no floor"
 grep -qx 'Requires: plugin-hostd-contract >= 0.23.10' "$work/spec" || fail "a runtime-only Requires our repositories serve got no floor at the newest served (0.23.10)"
-for keep in 'Requires: omx-contract-data = %{version}-%{release}' 'Requires: pkgconfig(omx-contract)' \
+grep -qxF 'Requires: omx-contract%{?_isa} >= 0.23.2, python3%{?_isa}' "$work/spec" || fail "a name with %{?_isa} got no floor, or Fedora's got one"
+for keep in 'Requires: omx-contract%{?_isa} = %{version}-%{release}' 'Requires: omx-contract-data = %{version}-%{release}' 'Requires: pkgconfig(omx-contract)' \
     'Requires: (omx-contract or omx-dsp-wasm)' 'Requires: not-installed' 'Requires: clap-devel, only-fedora' \
     'BuildRequires: plugin-hostd-contract'; do
     grep -qxF "$keep" "$work/spec" || fail "changed what it must leave: $keep"
 done
-grep -q 'floors: 5 generated' "$work/out" || fail "count line: $(cat "$work/out")"
+grep -q 'floors: 6 generated' "$work/out" || fail "count line: $(cat "$work/out")"
 grep -q 'floor: Requires plugin-hostd-contract >= 0.23.10 (not installed: the newest its openmixer repositories serve)' "$work/out" || fail "the served floor is not named as such: $(cat "$work/out")"
 echo "ok   apply: OpenMixer names floored at the installed version, a runtime-only one at the newest served, BuildRequires at the installed one; the rest left as it is"
 
@@ -81,6 +86,12 @@ printf '%s\n' 'plugin-hostd-contract' 'clap-devel' > "$work/served.rpm.requires"
 if bash "$F" check "$work/served.rpm" > "$work/out" 2>&1; then fail "check passed a package requiring a served OpenMixer package bare"; fi
 grep -q 'served.rpm requires plugin-hostd-contract with no version' "$work/out" || fail "check does not name the served one"
 ! grep -q 'clap-devel' "$work/out" || fail "check refused a package installed from Fedora"
+printf '%s\n' 'omx-contract(x86-64)' 'python3(x86-64)' 'libomx.so.0()(64bit)' > "$work/isa.rpm.requires"
+if bash "$F" check "$work/isa.rpm" > "$work/out" 2>&1; then fail "check passed a package requiring omx-contract(x86-64) bare"; fi
+grep -qF 'isa.rpm requires omx-contract(x86-64) with no version' "$work/out" || fail "check does not name the one with its architecture"
+! grep -q 'python3\|libomx' "$work/out" || fail "check names what is not a package of ours: $(cat "$work/out")"
+printf '%s\n' 'omx-contract(aarch-64) >= 0.23.2' > "$work/isa-good.rpm.requires"
+bash "$F" check "$work/isa-good.rpm" > "$work/out" 2>&1 || fail "check refused a floored name with its architecture: $(cat "$work/out")"
 echo "ok   check: an unversioned OpenMixer requirement fails, installed or only served; a floored one passes"
 
 # sabotage: an apply that floors nothing leaves omx-contract bare, and the arm above would go red
@@ -102,4 +113,12 @@ sed 's/| sort -V | tail -1/| sort | tail -1/' "$F" > "$work/sab3.sh"
 cp "$work/spec.orig" "$work/spec"; bash "$work/sab3.sh" apply "$work/spec" >/dev/null
 grep -qx 'Requires: plugin-hostd-contract >= 0.23.9' "$work/spec" || fail "the sort sabotage did not take"
 echo "ok   sabotage: a string sort floors at 0.23.9, the arm goes red"
+# sabotage: a name with its architecture taken for no package of ours: bare in the spec, and the check passes it
+# shellcheck disable=SC2016 # the pattern is the script's own literal text
+sed 's/^    echo "\$n"$/    echo "$1"/' "$F" > "$work/sab4.sh"
+! cmp -s "$F" "$work/sab4.sh" || fail "the architecture sabotage did not apply"
+cp "$work/spec.orig" "$work/spec"; bash "$work/sab4.sh" apply "$work/spec" >/dev/null
+grep -qxF 'Requires: omx-contract%{?_isa}, python3%{?_isa}' "$work/spec" || fail "the architecture sabotage did not take in apply"
+bash "$work/sab4.sh" check "$work/isa.rpm" >/dev/null 2>&1 || fail "the architecture sabotage did not take in check"
+echo "ok   sabotage: with <name>%{?_isa} read as no package both arms go red"
 echo "build-rpm-floors.sh: all arms ok"

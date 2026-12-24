@@ -19,7 +19,8 @@
 # An OpenMixer package is one installed from an openmixer* repository (the channel, staging, testing) or from a local
 # file (@commandline: the contract-bootstrap siblings), or, not installed, one an openmixer* repository serves. A name with a version already, a macro (%{name}...), a file
 # path, a rich dependency or a capability such as pkgconfig(...) or a soname is left as it is: rpm generates those, and a
-# soname carries its floor in its versioned symbols. Exit 0 done, 1 a check found an unversioned OpenMixer requirement,
+# soname carries its floor in its versioned symbols. <name>%{?_isa} is <name>, of the build's architecture: it gets the floor
+# and keeps the macro, and the check reads it back as <name>(x86-64) or <name>(aarch-64). Exit 0 done, 1 a check found an unversioned OpenMixer requirement,
 # 2 usage. Env: FLOORS_RPM, FLOORS_DNF (tests).
 set -euo pipefail
 RPM=${FLOORS_RPM:-rpm}
@@ -50,8 +51,16 @@ against() {
 
 plain() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; }
 
+# noisa <name>: the package's own name, without the architecture a spec (<name>%{?_isa}) or a built package (<name>(x86-64),
+# <name>(aarch-64)) hangs on it: that dependency is the same package, of the build's architecture
+noisa() {
+    local n=${1%'%{?_isa}'}
+    case $n in *'(x86-64)'|*'(aarch-64)') n=${n%(*} ;; esac
+    echo "$n"
+}
+
 apply() {
-    local spec=$1 line out tag rest words w i next v kind n=0
+    local spec=$1 line out tag rest words w i next v kind name n=0
     out=$(mktemp)
     while IFS= read -r line || [ -n "$line" ]; do
         if [[ $line =~ ^((Build)?Requires:[[:space:]]*)(.*)$ ]]; then
@@ -65,11 +74,11 @@ apply() {
                     if [[ $next =~ ^(\>=|\<=|=|\>|\<)$ ]]; then
                         rest+="${rest:+ }$w $next ${words[i + 2]:-}"; i=$((i + 2)); continue
                     fi
-                    v=
-                    plain "$w" && v=$(against "$w" "$kind")
+                    v='' name=$(noisa "$w")
+                    plain "$name" && v=$(against "$name" "$kind")
                     if [ -n "$v" ]; then
                         rest+="${rest:+, }$w >= $v"; n=$((n + 1))
-                        if [ -n "$(ours "$w")" ]; then echo "floor: $kind $w >= $v (installed in the build root)"
+                        if [ -n "$(ours "$name")" ]; then echo "floor: $kind $w >= $v (installed in the build root)"
                         else echo "floor: $kind $w >= $v (not installed: the newest its openmixer repositories serve)"; fi
                     else
                         rest+="${rest:+, }$w"
@@ -89,11 +98,11 @@ check() {
     for f in "$@"; do
         case $f in *.src.rpm) continue ;; esac
         while IFS= read -r req; do
-            name=${req%% *}
+            [ "${req%% *}" = "$req" ] || continue   # versioned
+            name=$(noisa "$req")
             plain "$name" || continue
-            [ "$name" = "$req" ] || continue   # versioned
             [ -n "$(against "$name" Requires)" ] || continue
-            echo "$(basename "$f") requires $name with no version: an OpenMixer package of a lower layer needs its generated floor (.github#312)"
+            echo "$(basename "$f") requires $req with no version: an OpenMixer package of a lower layer needs its generated floor (.github#312)"
             bad=1
         done < <("$RPM" -qp --requires "$f" 2>/dev/null)
     done
