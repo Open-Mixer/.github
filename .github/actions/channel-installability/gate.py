@@ -535,10 +535,16 @@ def held_by_pass(kind, pkgs, req, dep, same_pass):
     return holders if holders and holders <= set(same_pass) else None
 
 
+# what both newest arms say of a package that no version of installs; newest_judge reads it back
+NOT_INSTALLED = "on a clean machine:"
+
+
 def newest_judge(where, before, after, same_pass, reds, warns, notes, graph=None):
     """before and after map (requested package, our package resolved older) to a message. A fallback the release
-    brings is RED; one that was there before is reported. graph is (kind, our packages): a package whose only unmet
-    requirement on its path is held by a same-pass binary (held_by_pass) is reported like the pass's own."""
+    brings is RED; one that was there before is reported, and so is any finding of a package that did not install at
+    all before: the release that brings what it missed takes nothing from it. graph is (kind, our packages): a package
+    whose only unmet requirement on its path is held by a same-pass binary (held_by_pass) is reported like the pass's
+    own."""
     for k in sorted(after):
         req, dep = k
         # a package that does not resolve names what is missing only in dnf's problem: when every name it misses is
@@ -546,6 +552,8 @@ def newest_judge(where, before, after, same_pass, reds, warns, notes, graph=None
         missing = set(re.findall(r"nothing provides ([^\s(]+)", after[k]))
         if k in before:
             warns.append(f"{where}: already before this release: {after[k]}")
+        elif NOT_INSTALLED in before.get((req, req), ""):
+            warns.append(f"{where}: {req} did not install at all before this release: {after[k]}")
         elif {req, dep} & set(same_pass) or (missing and missing <= set(same_pass)):
             notes.append(f"{where}: until the rest of the pass is released: {after[k]}")
         elif graph and (held := held_by_pass(graph[0], graph[1], req, dep, same_pass)):
@@ -600,7 +608,7 @@ def apt_newest(stanzas, bg_files, arch, names, work, tag):
         if r.returncode:
             why = " ".join(l.strip() for l in (r.stdout + r.stderr).splitlines()
                            if ":" in l and ("Depends" in l or "Breaks" in l or "Conflicts" in l or l.startswith("E:")))
-            found[(name, name)] = f"apt-get install {name} fails on a clean machine: {why or r.stderr.strip()[-300:]}"
+            found[(name, name)] = f"apt-get install {name} fails {NOT_INSTALLED} {why or r.stderr.strip()[-300:]}"
             continue
         for m in INST.finditer(r.stdout):
             pkg, ver = m.group(1).split(":")[0], m.group(2)
@@ -651,7 +659,7 @@ def dnf_newest(base, ids, pkgs, arch):
         rows, problem = dnf_transaction(base, [name])
         if problem and not rows:
             _, why = dnf_transaction(base, [f"{name}-{newest[name]}"])
-            found[(name, name)] = f"dnf install {name} does not resolve on a clean machine: {why or problem}"
+            found[(name, name)] = f"dnf install {name} does not resolve {NOT_INSTALLED} {why or problem}"
             continue
         for dep, evr in sorted(fallbacks(rows)):
             forced = [name] + ([f"{dep}-{newest[dep]}"] if dep != name else [f"{name}-{newest[name]}"])

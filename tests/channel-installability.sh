@@ -428,6 +428,19 @@ arm_rpm() {
   grep -qF 'already-broken 1.0-1.fc44.noarch was already uninstallable before' "$t/out" && ok 'rpm: a package broken before is reported, not red' \
     || bad 'rpm: the earlier breakage is not reported'
   expect 0 - 'rpm: the whole pass in one release is green' -- "${args[@]}" --new-dir "$d/new-pass"
+  # kit asks for a library nobody serves and for an old libproto: the release that brings the library lets kit install,
+  # with the old libproto. That takes nothing from kit. tool 1.0 did install before: its fallback is the release's
+  mkdir -p "$d/ends/fedora/44/x86_64" "$d/ends/fedora/44/noarch" "$d/new-ends" "$d/new-takes"
+  cp "$d/channel/fedora/44/noarch/"libproto-*.rpm "$d/ends/fedora/44/noarch/"
+  mv "$(mk kit 1.0 newlib 'libproto < 0.4.4')" "$d/ends/fedora/44/noarch/"
+  mv "$(mk tool 1.0)" "$d/ends/fedora/44/noarch/"; mv "$(mk tool 2.0 toollib)" "$d/ends/fedora/44/noarch/"
+  mv "$(mk newlib 1.0)" "$d/new-ends/"; mv "$(mk toollib 1.0 'libproto < 0.4.4')" "$d/new-takes/"
+  createrepo_c -q "$d/ends/fedora/44/x86_64"; createrepo_c -q "$d/ends/fedora/44/noarch"
+  local ends=(rpm --channel "$d/ends" --fedora 44 --arch x86_64 --reposdir "$d/empty")
+  expect 0 'kit did not install at all before this release: installing kit falls back to libproto 0.4.3-1.fc44' \
+    'rpm (newest): a package the release makes installable again is reported, not red' -- "${ends[@]}" --new-dir "$d/new-ends"
+  expect 1 'RED rpm: fedora/44 x86_64 newest: installing tool falls back to libproto 0.4.3-1.fc44' \
+    'rpm (newest): ... and red where an older build of it did install before' -- "${ends[@]}" --new-dir "$d/new-takes"
   # a pulled tree: channel-pull removes the dnf metadata, and the gate still measures the bytes it holds
   cp -a "$d/channel" "$d/pulled"; find "$d/pulled" -type d -name repodata -prune -exec rm -rf {} +
   expect 0 - 'rpm: a pulled tree without dnf metadata is measured, green for the whole pass' -- \
