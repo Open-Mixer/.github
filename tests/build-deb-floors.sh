@@ -7,7 +7,10 @@
 # check fails a deb depending on an OpenMixer package with no version and passes a floored one. A runtime-only
 # dependency the build root does not install gets the newest version an openmixer.org source serves, by dpkg's order
 # (0.23.10 above 0.23.9; .github#399); one only Debian serves stays bare. The tools are fakes (dpkg is the real one
-# when present). Sabotage: an apply that floors nothing turns the omx-contract arm red; a string max picks 0.23.9.
+# when present). A Recommends is floored as a Depends is and brings "Breaks: <name> (<< <floor>)"; one built beside it gets that
+# build's version; one in floors-bare.txt stays bare; one of ours nobody serves is refused by name; an older typed floor is
+# raised, a version dpkg-shlibdeps found is not. With FLOORS_INSTALL=1 (a throwaway Debian container, as root: it installs
+# packages) real packages prove the install. Sabotage: an apply that floors nothing turns the omx-contract arm red; a string max picks 0.23.9.
 #
 #   tests/build-deb-floors.sh
 set -euo pipefail
@@ -15,6 +18,7 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 F=$here/.github/actions/build-deb/floors-deb.py
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; cat "$work/control" >&2 2>/dev/null || true; exit 1; }
+mkdir "$work/s"; cp "$here/.github/actions/floors-bare.txt" "$work/"   # a sabotaged copy in s/ reads the list where the real one does
 cat > "$work/dpkg-query" <<'X'
 #!/bin/bash
 case ${@: -1} in
@@ -39,7 +43,8 @@ printf '        100 /var/lib/dpkg/status\n     0.0.1 500\n        500 http://oth
 X
 cat > "$work/dpkg-deb" <<'X'
 #!/bin/bash
-[ "$3" = Depends ] && cat "$2.depends"
+[ "$1" = -f ] || exit 0
+case $3 in Package) echo demo ;; *) cat "$2.${3,,}" 2>/dev/null ;; esac
 X
 chmod +x "$work"/dpkg-query "$work"/apt-cache "$work"/dpkg-deb
 export FLOORS_DPKG_QUERY=$work/dpkg-query FLOORS_APT_CACHE=$work/apt-cache FLOORS_DPKG_DEB=$work/dpkg-deb
@@ -97,12 +102,96 @@ grep -qx ' only-debian' "$work/control2" || fail "a Debian-only dependency was f
 echo 'plugin-hostd-contract' > "$work/served.deb.depends"
 if FLOORS_APT_CACHE=$work/apt-cache2 python3 "$F" check "$work/served.deb" > "$work/out" 2>&1; then fail "check passed a deb depending on a served OpenMixer package bare"; fi
 echo "ok   apply/check: a runtime-only dependency floored at the newest an openmixer.org source serves; a Debian-only one left"
-sed 's/^    best = None$/    return max(versions) if versions else None/' "$F" > "$work/sab-max.py"
-! cmp -s "$F" "$work/sab-max.py" || fail "the string-max sabotage did not apply"
+sed 's/^    best = None$/    return max(versions) if versions else None/' "$F" > "$work/s/sab-max.py"
+! cmp -s "$F" "$work/s/sab-max.py" || fail "the string-max sabotage did not apply"
 printf '%s\n' 'Package: demo' 'Architecture: all' 'Depends: plugin-hostd-contract' > "$work/control3"
-FLOORS_APT_CACHE=$work/apt-cache2 python3 "$work/sab-max.py" apply "$work/control3" > /dev/null
+FLOORS_APT_CACHE=$work/apt-cache2 python3 "$work/s/sab-max.py" apply "$work/control3" > /dev/null
 grep -q 'plugin-hostd-contract (>= 0.23.9)' "$work/control3" || fail "the string-max sabotage did not take: $(cat "$work/control3")"
 echo "ok   sabotage: a string max floors at 0.23.9, the runtime-only arm goes red"
+
+# weak dependencies: floored like the others, with the Breaks that makes apt honour the floor
+cat > "$work/apt-cache3" <<'X'
+#!/bin/bash
+case ${@: -1} in
+  plugin-hostd) printf '%s\n' 'plugin-hostd:' '  Installed: (none)' '  Version table:' \
+      '     0.26.1-1 500' '        500 https://www.openmixer.org/deb trixie/main amd64 Packages' \
+      '     0.27.1-1 500' '        500 https://www.openmixer.org/staging/deb trixie/main amd64 Packages' ;;
+esac
+X
+chmod +x "$work/apt-cache3"
+weak() { printf '%s\n' 'Package: demo' "$@" 'Description: demo' > "$work/control4"; FLOORS_APT_CACHE=$work/apt-cache3 python3 "${P:-$F}" apply "$work/control4" > "$work/out" 2>&1; }
+flat() { sed -e ':a' -e 'N;$!ba' -e 's/,\n /, /g' "$work/control4" | grep "^$1:" || true; }
+weak 'Depends: plugin-hostd (>= 0.20)' 'Breaks: other (<< 2)' 'Recommends: plugin-hostd, linuxptp, openmixer-manual, a | b' || fail "apply refused the weak dependencies: $(cat "$work/out")"
+[ "$(flat Recommends)" = 'Recommends: plugin-hostd (>= 0.27.1), linuxptp, openmixer-manual, a | b' ] || fail "Recommends is: $(flat Recommends)"
+[ "$(flat Breaks)" = 'Breaks: other (<< 2), plugin-hostd (<< 0.27.1)' ] || fail "Breaks is: $(flat Breaks)"
+[ "$(flat Depends)" = 'Depends: plugin-hostd (>= 0.20)' ] || fail "a Depends no debian/control types was raised: $(flat Depends)"
+weak 'Recommends: plugin-hostd (>= 0.26.0~)' || fail "apply refused a typed floor: $(cat "$work/out")"
+[ "$(flat Recommends)$(flat Breaks)" = 'Recommends: plugin-hostd (>= 0.27.1)Breaks: plugin-hostd (<< 0.27.1)' ] || fail "an older typed floor was kept: $(cat "$work/control4")"
+grep -q 'typed as 0.26.0~, older than the set this is built against: raised' "$work/out" || fail "a raised floor is not said"
+if weak 'Recommends: omx-clap-host'; then fail "apply passed a package of ours nobody serves"; fi
+grep -q 'Recommends omx-clap-host: no openmixer.org source of this build serves it' "$work/out" || fail "the refusal does not name it: $(cat "$work/out")"
+echo "ok   apply: a Recommends of ours has its floor and its Breaks, an older typed floor is raised, an unresolved one refused by name"
+wdeb() { printf '%s\n' "$2" > "$work/$1.deb.recommends"; printf '%s\n' "$3" > "$work/$1.deb.breaks"; }
+wdeb wbare plugin-hostd ''; wdeb wnobreak 'plugin-hostd (>= 0.27.1)' 'plugin-hostd (<< 0.26.1)'
+wdeb wgood 'plugin-hostd (>= 0.27.1), openmixer-manual, linuxptp' 'plugin-hostd (<< 0.27.1)'
+chk() { FLOORS_APT_CACHE=$work/apt-cache3 python3 "$F" check "$work/$1.deb" > "$work/out" 2>&1; }
+if chk wbare; then fail "check passed a bare Recommends of ours"; fi
+grep -q 'wbare.deb Recommends plugin-hostd with no version' "$work/out" || fail "check does not name the bare Recommends"
+if chk wnobreak; then fail "check passed a floored Recommends with no Breaks at the floor"; fi
+grep -q 'wnobreak.deb recommends plugin-hostd (>= 0.27.1) and does not break' "$work/out" || fail "check does not name the missing Breaks"
+chk wgood || fail "check refused a good one: $(cat "$work/out")"
+echo "ok   check: a Recommends of ours that is bare, or has no Breaks at its floor, fails"
+sed 's/^        if breaks:$/        if False:/' "$F" > "$work/s/sab-breaks.py"
+! cmp -s "$F" "$work/s/sab-breaks.py" || fail "the Breaks sabotage did not apply"
+P=$work/s/sab-breaks.py weak 'Recommends: plugin-hostd'
+[ -z "$(flat Breaks)" ] || fail "the Breaks sabotage did not take"
+echo "ok   sabotage: without the Breaks the weak arm goes red"
+
+# the install, with real packages and the real apt: an old plugin-hostd beside a new console that apply-deb floored
+if [ "${FLOORS_INSTALL:-}" = 1 ]; then
+    mk() { # <package> <version> <folder> [control line]
+        rm -rf "$work/p"; mkdir -p "$work/p/DEBIAN" "$3"
+        printf '%s\n' "Package: $1" "Version: $2" 'Architecture: all' 'Maintainer: t <t@t>' ${4:+"$4"} 'Description: x' > "$work/p/DEBIAN/control"
+        dpkg-deb --root-owner-group -b "$work/p" "$3/$1_$2_all.deb" >/dev/null
+    }
+    I=$work/inst; chmod 755 "$work"; mkdir -p "$work/lists/partial"
+    mk plugin-hostd 0.26.1 "$I/old"; mk console 0.1 "$I/old" 'Recommends: plugin-hostd'; mk plugin-hostd 0.27.1 "$I/new"
+    # two built in one tree: the types of debian/control are compared, and the one built beside it gives its own version
+    mkdir -p "$work/tree/debian"; printf 'Package: console\nDepends: libold (>= 1), plugin-hostd (>= 0.20)\n' > "$work/tree/debian/control"
+    mk console 0.2 "$I/only" 'Recommends: plugin-hostd'
+    mk typed 1 "$work/t" 'Depends: plugin-hostd (>= 0.20)'; mk beside 1 "$work/t" 'Recommends: typed-extra'; mk typed-extra 0.2~git7 "$work/t"
+    (cd "$work/tree" && env -u FLOORS_DPKG_DEB FLOORS_APT_CACHE="$work/apt-cache3" python3 "$F" apply-deb "$I/only/"*.deb "$work/t/"*.deb) > "$work/out" || fail "apply-deb: $(cat "$work/out")"
+    [ "$(dpkg-deb -f "$I/only/console_0.2_all.deb" Recommends)" = 'plugin-hostd (>= 0.27.1)' ] || fail "built Recommends: $(dpkg-deb -f "$I/only/console_0.2_all.deb" Recommends)"
+    [ "$(dpkg-deb -f "$work/t/beside_1_all.deb" Recommends)" = 'typed-extra (>= 0.2~git7)' ] || fail "one built beside it: $(dpkg-deb -f "$work/t/beside_1_all.deb" Recommends)"
+    [ "$(dpkg-deb -f "$work/t/typed_1_all.deb" Depends)" = 'plugin-hostd (>= 0.27.1)' ] || fail "a typed older Depends was kept"
+    cp "$I/only/"*.deb "$I/new/"
+    for r in old new only; do (cd "$I/$r" && dpkg-scanpackages -m . > Packages 2>/dev/null); done
+    d() { # <repos> <apt-get words>
+        local r src=$1; shift
+        for r in $src; do echo "deb [trusted=yes] file:$I/$r ./"; done > "$work/sources.list"
+        for r in update "$*"; do
+            # shellcheck disable=SC2086 # the words of one command
+            DEBIAN_FRONTEND=noninteractive apt-get -y -o Dir::Etc::sourcelist="$work/sources.list" -o Dir::Etc::sourceparts=- -o Dir::State::lists="$work/lists" -o APT::Sandbox::User=root $r > "$work/apt.log" 2>&1 || return
+        done
+    }
+    has() { dpkg-query -W -f '${db:Status-Abbrev}${Package}-${Version}\n' console plugin-hostd 2>/dev/null | sed -n 's/^ii *//p' | sort | paste -sd' '; }
+    start() { dpkg -P console plugin-hostd >/dev/null 2>&1 || true; d old install console plugin-hostd || { cat "$work/apt.log" >&2; fail "cannot install the old pair"; }; }
+    for c in upgrade 'install console'; do
+        start; d 'old new' "$c" || { cat "$work/apt.log" >&2; fail "apt-get $c failed with the new package there"; }
+        [ "$(has)" = 'console-0.2 plugin-hostd-0.27.1' ] || fail "apt-get $c did not move the old package up: $(has)"
+    done
+    for c in upgrade full-upgrade '--no-remove install console'; do
+        start; d 'old only' "$c" || true
+        [ "$(has)" = 'console-0.1 plugin-hostd-0.26.1' ] || fail "apt-get $c without the new package changed something: $(has)"
+    done
+    # installed by name, apt's answer to a Breaks is its own: it takes the old package out, and says so before it does
+    start; d 'old only' install console || true
+    if [ "$(has)" != console-0.2 ] || ! grep -q 'will be REMOVED' "$work/apt.log"; then fail "apt-get install console without the new package left $(has)"; fi
+    dpkg -P console >/dev/null 2>&1; d only install console || { cat "$work/apt.log" >&2; fail "a fresh install without the recommended package failed"; }
+    [ "$(has)" = console-0.2 ] || fail "the fresh install holds $(has)"
+    dpkg -P console >/dev/null 2>&1
+    echo "ok   install: the old package is moved up with the new one there; without it an upgrade holds the console back; a fresh install works"
+else echo "skip install arm: FLOORS_INSTALL is not 1 (CI's Debian container sets it)"; fi
 
 # apply-deb on a real package (needs dpkg-deb): the BUILT control gets the floors on one line, the package still
 # unpacks, and two repacks with one SOURCE_DATE_EPOCH are the same bytes
@@ -209,8 +298,8 @@ else
     echo "skip e2e arm: no dpkg-buildpackage/debhelper/lintian here (CI's deb job runs it)"
 fi
 
-sed "s/out.append(f'{d} (>= {v})')/out.append(d)/" "$F" > "$work/sab.py"
-cp "$work/control.orig" "$work/control"; python3 "$work/sab.py" apply "$work/control" >/dev/null
+sed "s/out.append(f'{d} (>= {v})')/out.append(d)/" "$F" > "$work/s/sab.py"
+cp "$work/control.orig" "$work/control"; python3 "$work/s/sab.py" apply "$work/control" >/dev/null
 ! grep -q 'omx-contract (>= 0.23.2)' "$work/control" || fail "the sabotage did not take"
 echo "ok   sabotage: without the floor the apply arm goes red"
 echo "build-deb-floors.sh: all arms ok"

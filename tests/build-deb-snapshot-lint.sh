@@ -35,11 +35,12 @@ n=$(dpkg-parsechangelog -S Source)
 touch "../${n}_${v}_arm64.changes" "../${n}_${v}_arm64.deb"
 STUB
 # build-deb.sh adds the generated floors to the built .debs (floors-deb.py apply-deb): the stubbed build writes empty
-# files, so dpkg-deb is a stub too: -R unpacks a control with no OpenMixer dependency, -b and -f do nothing
+# files, so dpkg-deb is a stub too: -R unpacks a control with no OpenMixer dependency, -W names the package, -b and -f do nothing
 cat > bin/dpkg-deb <<'STUB'
 #!/bin/bash
 case $1 in
     -R) mkdir -p "$3/DEBIAN"; printf 'Package: x\nVersion: 1\nArchitecture: all\nDescription: x\n x\n' > "$3/DEBIAN/control" ;;
+    -W) echo 'x 1' ;;
 esac
 exit 0
 STUB

@@ -402,6 +402,36 @@ jobs:
       - shell: bash
         run: tests/build-devel-real.sh
 
+  weak-floors-install-rpm:
+    name: a recommended package's floor moves the old one up (rpm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: fedora:45
+    steps:
+      - run: dnf install -y --setopt=install_weak_deps=False rpm-build createrepo_c diffutils findutils
+      - uses: actions/checkout@v4
+      - name: real packages, installed with the distribution's own dnf
+        shell: bash
+        env:
+          FLOORS_INSTALL: '1'
+        run: tests/build-rpm-floors.sh
+
+  weak-floors-install-deb:
+    name: a recommended package's floor moves the old one up (deb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: debian:trixie
+    steps:
+      - run: apt-get update -qq && apt-get install -y --no-install-recommends dpkg-dev python3
+      - uses: actions/checkout@v4
+      - name: real packages, installed with the distribution's own apt
+        shell: bash
+        env:
+          FLOORS_INSTALL: '1'
+        run: tests/build-deb-floors.sh
+
   devel-pr-staged-install:
     name: a pull request into devel installs the staged lower package
     runs-on: ubuntu-latest

@@ -12,18 +12,27 @@
                                            debian/control is never touched, so a repository's own no-typed-floors test,
                                            which runs inside the build, still reads its bare names
                                            A package with nothing to floor is left as dpkg-buildpackage wrote it.
+                                           Recommends is floored as Depends is, and each floor there brings a Breaks
+                                           on "<name> (<< <the same version>)": apt installs a package beside an older
+                                           one it only recommends, whatever the floor says, and the Breaks is what moves
+                                           the old one up. A version typed in ./debian/control that is older than the
+                                           generated floor is raised to it, and said; a newer one stays
     floors-deb.py restamp <changes>        the sizes and md5/sha1/sha256 sums of every file a .changes lists, and of the
                                            .debs its .buildinfo lists, rewritten from the files beside it (a repacked .deb
                                            changed them; both files are unsigned at this point, -uc -us)
     floors-deb.py apply <debian/control>   the same on a control file (the tests' entry; build-deb.sh uses apply-deb)
     floors-deb.py check <deb>...           fails, naming each, a built package depending on an OpenMixer package
-                                           (installed or served) with no version
+                                           (installed or served) with no version, or recommending one with a floor and
+                                           no Breaks on what is below it
 
 An OpenMixer package is one whose installed version apt took from an openmixer.org source, or that was installed from a
 local file (the contract-bootstrap siblings: no source but /var/lib/dpkg/status). The floor is the upstream version: a
 staged sibling's +git/~git suffix and a Debian revision are dropped, so the floor still holds once the real version is
 the channel's. An alternative (a | b), a versioned name, a substvar (${...}) and an architecture-qualified name are left
-as they are. The source stanza (Build-Depends) is never touched. Exit 0 done, 1 a check found one, 2 usage.
+as they are. The source stanza (Build-Depends) is never touched. A recommended package built beside it gets that build's
+version. One of ours (its name says so) that no openmixer.org source serves has no version to write: apply REFUSES it by
+name. ../floors-bare.txt names those recommended bare on purpose. Any other name nobody serves is left bare, and said.
+Exit 0 done, 1 a check found one or apply could not find a version, 2 usage.
 A name not installed at all is ours when an openmixer.org source serves it; a name installed from Debian is not, whatever
 our channel also serves. FLOORS_DPKG_QUERY, FLOORS_APT_CACHE, FLOORS_DPKG_DEB, FLOORS_DPKG name the tools (tests).
 """
@@ -38,6 +47,15 @@ DPKG_DEB = os.environ.get('FLOORS_DPKG_DEB', 'dpkg-deb')
 DPKG = os.environ.get('FLOORS_DPKG', 'dpkg')
 PLAIN = re.compile(r'^[a-z0-9][a-z0-9.+-]+$')
 FIELDS = ('Depends', 'Pre-Depends')
+VERSIONED = re.compile(r'^([a-z0-9][a-z0-9.+-]+) \(>= ([^)$]+)\)$')
+# a name only this project gives a package: nobody serving it is an unread index or a release not made yet
+HOUSE = re.compile(r'^(lib|node-|python3-)?(openmixer|omx|plugin-hostd|plugin-qualification|plugin-qualify|plugin-db)([0-9-]|$)')
+BARE = {line.split()[0] for line in open(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'floors-bare.txt'),
+                                         encoding='utf-8') if line.strip() and not line.startswith('#')}
+
+
+class Unresolved(Exception):
+    """A dependency of ours whose floor cannot be written; the text names it."""
 
 
 def run(*args):
@@ -104,41 +122,94 @@ def ours(name, cache={}):
     return got
 
 
-def floor_field(value, sep=',\n '):
-    out, n = [], 0
+def older(a, b):
+    return subprocess.run([DPKG, '--compare-versions', b, 'gt', a]).returncode == 0
+
+
+def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
+    """<value> with its floors, how many were written, and for Recommends the Breaks that belong to them.
+    <own> maps the packages built beside this one to their versions; <typed> holds the (name, version) pairs the tree's
+    own debian/control types: only those are compared, never a version dpkg-shlibdeps found."""
+    out, n, breaks, weak = [], 0, [], field == 'Recommends'
+    own = own or {}
     for dep in value.split(','):
         d = dep.strip()
         if not d:
             continue
-        if '|' not in d and '(' not in d and '$' not in d and ':' not in d and PLAIN.match(d):
-            v = ours(d)
+        m = VERSIONED.match(d)
+        if m and m.group(1) not in own and (weak or (m.group(1), m.group(2)) in typed):
+            name, was = m.groups()
+            v = ours(name)
+            if v and older(was, v):
+                print(f'floor: {field} {name} (>= {v}) (typed as {was}, older than the set this is built against: raised)')
+                d, n = f'{name} (>= {v})', n + 1
+            elif v:
+                v = was
+            if v and weak:
+                breaks.append(f'{name} (<< {v})')
+        elif '|' not in d and '(' not in d and '$' not in d and ':' not in d and PLAIN.match(d):
+            if weak and d in BARE:
+                print(f'floor: none for {field} {d}: bare on purpose (floors-bare.txt)')
+                out.append(d)
+                continue
+            v = own.get(d) if weak else None
+            v = v or ours(d)
             if v:
                 print(f'floor: {d} (>= {v}) (installed in the build root, else the newest its openmixer sources serve)')
                 out.append(f'{d} (>= {v})')
+                if weak:
+                    breaks.append(f'{d} (<< {v})')
                 n += 1
                 continue
+            if weak and not run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', d).startswith('install ok installed '):
+                if HOUSE.match(d) and not served_by_others(d):
+                    raise Unresolved(f'{field} {d}: no openmixer.org source of this build serves it, so its floor cannot be written')
+                print(f'floor: none for {field} {d}: not a package of ours')
         out.append(d)
-    return sep.join(out), n
+    return sep.join(out), n, breaks
 
 
-def apply(path, sep=',\n ', say=print):
+def served_by_others(name):
+    """whether any source at all serves <name>: Debian's own package of that name"""
+    return bool(re.search(r'(?m)^ {8}-?\d+ (?!/var/lib/dpkg/status)', run(APT_CACHE, 'policy', name)))
+
+
+def typed_versions(control):
+    """the (name, version) pairs of every "name (>= version)" a debian/control types, none when there is no such file"""
+    if not os.path.exists(control):
+        return set()
+    text = '\n'.join(line for line in open(control, encoding='utf-8').read().split('\n') if not line.startswith('#'))
+    return set(re.findall(r'([a-z0-9][a-z0-9.+-]+)(?::\w+)? \(>= ([^)$]+)\)', text))
+
+
+def apply(path, sep=',\n ', say=print, own=None, typed=()):
     text = open(path, encoding='utf-8').read()
     stanzas = re.split(r'\n\s*\n', text.strip('\n'))
     total = 0
     for i, st in enumerate(stanzas):
         if not re.search(r'(?m)^Package:', st):
             continue   # the source stanza
-        lines, out, j = st.split('\n'), [], 0
+        lines, out, j, breaks, at = st.split('\n'), [], 0, [], None
         while j < len(lines):
-            m = re.match(r'^(' + '|'.join(FIELDS) + r'):(.*)$', lines[j])
+            m = re.match(r'^(' + '|'.join(FIELDS + ('Recommends', 'Breaks')) + r'):(.*)$', lines[j])
             if not m:
                 out.append(lines[j]); j += 1; continue
-            value, j = m.group(2), j + 1
+            first, value, j = j, m.group(2), j + 1
             while j < len(lines) and lines[j][:1] in (' ', '\t'):
                 value += ' ' + lines[j].strip(); j += 1
-            new, n = floor_field(value, sep)
+            if m.group(1) == 'Breaks':   # written again only when a floor adds to it
+                at = (len(out), value, j - first)
+                out += lines[first:j]
+                continue
+            new, n, more = floor_field(value, sep, m.group(1), own, typed)
             total += n
+            breaks += more
             out.append(f'{m.group(1)}: {new}')
+            if more and at is None:
+                at = (len(out), '', 0)
+        if breaks:
+            have = [d.strip() for d in at[1].split(',') if d.strip()]
+            out[at[0]:at[0] + at[2]] = ['Breaks: ' + sep.join(have + [b for b in breaks if b not in have])]
         stanzas[i] = '\n'.join(out)
     open(path, 'w', encoding='utf-8').write('\n\n'.join(stanzas) + '\n')
     say(f'floors: {total} generated in {path}')
@@ -148,12 +219,15 @@ def apply(path, sep=',\n ', say=print):
 def apply_deb(debs):
     import shutil
     import tempfile
+    own = dict(run(DPKG_DEB, '-W', '--showformat=${Package} ${Version}\n', deb).split() for deb in debs)
+    typed = typed_versions('debian/control')
     for deb in debs:
         work = tempfile.mkdtemp()
         try:
             root = os.path.join(work, 'root')
             subprocess.run([DPKG_DEB, '-R', deb, root], check=True)
-            n = apply(os.path.join(root, 'DEBIAN', 'control'), sep=', ', say=lambda m: print(f'{os.path.basename(deb)}: {m}'))
+            n = apply(os.path.join(root, 'DEBIAN', 'control'), sep=', ',
+                      say=lambda m: print(f'{os.path.basename(deb)}: {m}'), own=own, typed=typed)
             if n:
                 subprocess.run([DPKG_DEB, '--root-owner-group', '-b', root, deb], check=True, stdout=subprocess.DEVNULL)
         finally:
@@ -208,6 +282,7 @@ def restamp(paths):
 
 def check(debs):
     bad = 0
+    own = {run(DPKG_DEB, '-f', deb, 'Package').strip() for deb in debs}
     for deb in debs:
         for field in FIELDS:
             value = run(DPKG_DEB, '-f', deb, field)
@@ -217,15 +292,33 @@ def check(debs):
                     print(f'{os.path.basename(deb)} {field} {d} with no version: an OpenMixer package of a lower layer '
                           f'needs its generated floor (.github#312)')
                     bad = 1
+        breaks = {d.strip() for d in run(DPKG_DEB, '-f', deb, 'Breaks').replace('\n', ' ').split(',')}
+        for dep in run(DPKG_DEB, '-f', deb, 'Recommends').replace('\n', ' ').split(','):
+            d = dep.strip()
+            m = VERSIONED.match(d)
+            if PLAIN.match(d) and d not in BARE and ours(d):
+                print(f'{os.path.basename(deb)} Recommends {d} with no version: an OpenMixer package of a lower layer '
+                      f'needs its generated floor (.github#312)')
+                bad = 1
+            elif m and m.group(1) not in own and ours(m.group(1)) and f'{m.group(1)} (<< {m.group(2)})' not in breaks:
+                print(f'{os.path.basename(deb)} recommends {d} and does not break an older one: apt would leave the old '
+                      f'package beside it')
+                bad = 1
     return bad
 
 
 if __name__ == '__main__':
     if len(sys.argv) == 3 and sys.argv[1] == 'apply':
-        apply(sys.argv[2])
+        try:
+            apply(sys.argv[2])
+        except Unresolved as e:
+            sys.exit(f'floors: {e}')
         sys.exit(0)
     if len(sys.argv) >= 3 and sys.argv[1] == 'apply-deb':
-        sys.exit(apply_deb(sys.argv[2:]))
+        try:
+            sys.exit(apply_deb(sys.argv[2:]))
+        except Unresolved as e:
+            sys.exit(f'floors: {e}')
     if len(sys.argv) >= 3 and sys.argv[1] == 'restamp':
         sys.exit(restamp(sys.argv[2:]))
     if len(sys.argv) >= 3 and sys.argv[1] == 'check':

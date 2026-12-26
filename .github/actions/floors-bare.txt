@@ -1,0 +1,3 @@
+# Packages of ours that a package recommends without a version on purpose: <name> <reason>. build-rpm/floors.sh and
+# build-deb/floors-deb.py leave such a Recommends as it is and give it no Conflicts/Breaks; every other bare one gets both.
+openmixer-manual the manual has a version of its own and any version of it opens in any console

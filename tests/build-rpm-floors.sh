@@ -9,6 +9,10 @@
 # and a name nobody of ours serves as they are. floors.sh check fails a built package requiring an OpenMixer package,
 # installed or served, with no version and passes one with its floor. A name with the architecture on it (<name>%{?_isa},
 # built <name>(x86-64)) is that package: floored with the macro kept, refused when it is bare. rpm and dnf are fakes.
+# A Recommends is floored as a Requires is, and brings "Conflicts: <name> < <floor>"; one the spec makes itself gets this build's
+# version; one in floors-bare.txt stays bare; one of ours nobody serves is refused by name; an older typed floor is raised. Where
+# rpmbuild and dnf are there, real packages prove the install: the old one moves up, is refused when the new one is not there,
+# and a fresh install without it works.
 # Sabotage: apply that writes no floor turns the omx-contract arm red; a served() that answers nothing turns the
 # runtime-only arm red; a string sort in place of sort -V picks 0.23.9; a floors.sh that takes <name>%{?_isa} for no package
 # leaves it bare and passes the built one.
@@ -22,7 +26,9 @@ fail() { echo "FAIL: $*" >&2; cat "$work/spec" >&2 2>/dev/null || true; exit 1; 
 cat > "$work/rpm" <<'X'
 #!/bin/bash
 # installed: omx-contract 0.23.2 and omx-dsp-wasm 0.34.2 (openmixer), boot-contract 0.1.0 (@commandline), python3 3.14 (fedora)
-if [ "$1" = -qp ]; then cat "${3}.requires"; exit 0; fi
+if [ "$1" = -qp ]; then
+  case $2 in --requires|--recommends|--conflicts) cat "$3.${2#--}" 2>/dev/null ;; --qf) echo "demo 1.0" ;; esac; exit 0
+fi
 case ${@: -1} in
   omx-contract) echo 0.23.2 ;; omx-dsp-wasm) echo 0.34.2 ;; boot-contract) echo 0.1.0 ;; python3) echo 3.14.0 ;;
   clap-devel) echo 1.2.9 ;;
@@ -38,12 +44,14 @@ case " $* " in
       plugin-hostd-contract) printf '%s\n' 'openmixer-noarch 0.22.0' 'openmixer-staging-noarch 0.23.9' 'openmixer-staging-noarch 0.23.10' 'fedora 9.9.9' ;;
       clap-devel) printf '%s\n' 'openmixer 1.2.10' 'fedora 1.2.9' ;;
       only-fedora) echo 'fedora 2.0' ;;
+      plugin-hostd) printf '%s\n' 'openmixer 0.26.1' 'openmixer-staging 0.27.1' ;;
     esac ;;
   *) case ${@: -1} in omx-contract|omx-dsp-wasm) echo openmixer-testing-noarch ;; boot-contract) echo @commandline ;; *) echo fedora ;; esac ;;
 esac
 X
-chmod +x "$work/rpm" "$work/dnf"
-export FLOORS_RPM=$work/rpm FLOORS_DNF=$work/dnf
+printf '#!/bin/bash\nprintf "demo 1.0\\ndemo-extra 1.0\\n"\n' > "$work/rpmspec"
+chmod +x "$work/rpm" "$work/dnf" "$work/rpmspec"
+export FLOORS_RPM=$work/rpm FLOORS_DNF=$work/dnf FLOORS_RPMSPEC=$work/rpmspec
 cat > "$work/spec" <<'X'
 Name: demo
 Requires: omx-contract
@@ -93,6 +101,111 @@ grep -qF 'isa.rpm requires omx-contract(x86-64) with no version' "$work/out" || 
 printf '%s\n' 'omx-contract(aarch-64) >= 0.23.2' > "$work/isa-good.rpm.requires"
 bash "$F" check "$work/isa-good.rpm" > "$work/out" 2>&1 || fail "check refused a floored name with its architecture: $(cat "$work/out")"
 echo "ok   check: an unversioned OpenMixer requirement fails, installed or only served; a floored one passes"
+
+# weak dependencies: floored like the others, with the conflict that makes rpm honour the floor
+cat > "$work/weak" <<'X'
+Name: demo
+Recommends: plugin-hostd
+Recommends:     omx-contract%{?_isa}, python3
+Recommends: demo-extra
+Recommends: demo-extra = %{version}-%{release}
+Recommends: openmixer-manual
+Recommends: clap-nobody
+Recommends: only-fedora
+Recommends: (plugin-hostd or omx-contract)
+Requires: plugin-hostd >= 0.26.0
+Recommends: plugin-hostd-contract >= 0.24.0
+Requires: python3 >= 3.0
+Requires: demo-extra >= %{version}
+X
+cat > "$work/weak.want" <<'X'
+Name: demo
+Recommends: plugin-hostd >= 0.27.1
+Conflicts: plugin-hostd < 0.27.1
+Recommends:     omx-contract%{?_isa} >= 0.23.2, python3
+Conflicts: omx-contract < 0.23.2
+Recommends: demo-extra >= 1.0
+Conflicts: demo-extra < 1.0
+Recommends: demo-extra = %{version}-%{release}
+Recommends: openmixer-manual
+Recommends: clap-nobody
+Recommends: only-fedora
+Recommends: (plugin-hostd or omx-contract)
+Requires: plugin-hostd >= 0.27.1
+Recommends: plugin-hostd-contract >= 0.24.0
+Conflicts: plugin-hostd-contract < 0.24.0
+Requires: python3 >= 3.0
+Requires: demo-extra >= %{version}
+X
+cp "$work/weak" "$work/weak.orig"
+bash "$F" apply "$work/weak" > "$work/out" || fail "apply refused the weak dependencies: $(cat "$work/out")"
+diff "$work/weak.want" "$work/weak" >&2 || fail "the weak dependencies are not as they must be (above: < wanted, > written)"
+grep -q 'typed as 0.26.0, older than the set this is built against: raised' "$work/out" || fail "a raised floor is not said"
+grep -q 'none for Recommends openmixer-manual: bare on purpose' "$work/out" || fail "a listed one is not said"
+refused() { # <what> <line> <words of the refusal>
+    printf 'Name: demo\n%s\n' "$2" > "$work/ref"; cp "$work/ref" "$work/ref.orig"
+    if bash "$F" apply "$work/ref" > "$work/out" 2>&1; then fail "apply passed $1"; fi
+    grep -qF "$3" "$work/out" || fail "the refusal of $1 does not name it: $(cat "$work/out")"
+    cmp -s "$work/ref" "$work/ref.orig" || fail "a refused spec was changed"
+}
+refused 'a package of ours nobody serves' 'Recommends: omx-clap-host' 'Recommends omx-clap-host: no openmixer repository of this build serves it'
+refused 'a macro as the floor of another package' 'Requires: plugin-hostd >= %{hostd}' 'Requires plugin-hostd >= %{hostd}: a macro cannot be compared'
+echo "ok   apply: a Recommends of ours has its floor and its conflict, an older typed floor is raised, an unresolved one refused by name"
+
+weakrpm() { printf '%s\n' "$2" > "$work/$1.rpm.recommends"; printf '%s\n' "$3" > "$work/$1.rpm.conflicts"; }
+weakrpm wbare plugin-hostd ''; weakrpm wnoconf 'plugin-hostd >= 0.27.1' 'plugin-hostd < 0.26.1'
+weakrpm wgood 'plugin-hostd >= 0.27.1' 'plugin-hostd < 0.27.1'; weakrpm wmanual openmixer-manual ''; weakrpm wother clap-nobody ''
+if bash "$F" check "$work/wbare.rpm" > "$work/out" 2>&1; then fail "check passed a bare Recommends of ours"; fi
+grep -q 'wbare.rpm recommends plugin-hostd with no version' "$work/out" || fail "check does not name the bare Recommends"
+if bash "$F" check "$work/wnoconf.rpm" > "$work/out" 2>&1; then fail "check passed a floored Recommends with no conflict at the floor"; fi
+grep -q 'wnoconf.rpm recommends plugin-hostd >= 0.27.1 and does not conflict' "$work/out" || fail "check does not name the missing conflict"
+bash "$F" check "$work/wgood.rpm" "$work/wmanual.rpm" "$work/wother.rpm" > "$work/out" 2>&1 || fail "check refused a good one: $(cat "$work/out")"
+echo "ok   check: a Recommends of ours that is bare, or has no conflict at its floor, fails"
+
+# sabotage: an apply that writes the floor without the conflict: the arm above reads another file, and check refuses its package
+# shellcheck disable=SC2016 # the pattern is the script's own literal text
+sed 's/|| below+=.*$/|| :/' "$F" > "$work/actions-sab.sh"
+! cmp -s "$F" "$work/actions-sab.sh" || fail "the conflict sabotage did not apply"
+mkdir -p "$work/sab/build-rpm"; cp "$here/.github/actions/floors-bare.txt" "$work/sab/"; mv "$work/actions-sab.sh" "$work/sab/build-rpm/floors.sh"
+cp "$work/weak.orig" "$work/weak"; bash "$work/sab/build-rpm/floors.sh" apply "$work/weak" > /dev/null
+! diff -q "$work/weak.want" "$work/weak" >/dev/null || fail "the conflict sabotage did not take"
+echo "ok   sabotage: without the conflict the weak arm goes red"
+
+# the install, with real packages and the real rpm and dnf: an old plugin-hostd beside a new console built by apply
+if command -v rpmbuild >/dev/null && command -v dnf >/dev/null && command -v createrepo_c >/dev/null; then
+    mk() { # <spec file> <repo dir>
+        rpmbuild --quiet --define "_topdir $work/top" --define "_rpmdir $2" --define '_build_id_links none' -bb "$1" >"$work/rb.log" 2>&1 ||
+            { cat "$work/rb.log" >&2; fail "cannot build $1"; }
+    }
+    hostd() { printf '%s\n' 'Name: plugin-hostd' "Version: $1" 'Release: 1' 'Summary: x' 'License: MIT' 'BuildArch: noarch' '%description' 'x' '%files'; }
+    console() { printf '%s\n' 'Name: console' "Version: $1" 'Release: 1' 'Summary: x' 'License: MIT' 'BuildArch: noarch' "$2" '%description' 'x' '%files'; }
+    for r in old new only; do mkdir -p "$work/repo-$r"; done
+    hostd 0.26.1 > "$work/h1.spec"; mk "$work/h1.spec" "$work/repo-old"
+    hostd 0.27.1 > "$work/h2.spec"; mk "$work/h2.spec" "$work/repo-new"
+    console 0.1 'Recommends: plugin-hostd' > "$work/c1.spec"; mk "$work/c1.spec" "$work/repo-old"
+    console 0.2 'Recommends: plugin-hostd' > "$work/c2.spec"
+    printf '#!/bin/bash\nprintf "console 0.2\\n"\n' > "$work/rpmspec"
+    bash "$F" apply "$work/c2.spec" > "$work/out"; mk "$work/c2.spec" "$work/repo-only"; mk "$work/c2.spec" "$work/repo-new"
+    for r in old new only; do createrepo_c -q "$work/repo-$r"; done
+    # <root> <repos> <dnf words>: dnf in a root of its own, with only the named repositories
+    d() {
+        local root=$1 repos=() r; for r in $2; do repos+=("--repofrompath=$r,file://$work/repo-$r" "--repo=$r"); done; shift 2
+        dnf -y --installroot="$root" --releasever=1 --setopt=gpgcheck=0 --setopt=pkg_gpgcheck=0 --setopt=reposdir=/nonexistent --setopt=cachedir="$root.cache" \
+            "${repos[@]}" "$@" > "$root.log" 2>&1
+    }
+    has() { rpm --root "$1" -qa --qf '%{NAME}-%{VERSION}\n' | sort | paste -sd' '; }
+    start() { mkdir -p "$work/$1"; d "$work/$1" old install console plugin-hostd || { cat "$work/$1.log" >&2; fail "cannot install the old pair"; }; }
+    if [ "$(id -u)" = 0 ]; then
+        start up; d "$work/up" 'old new' upgrade console || { cat "$work/up.log" >&2; fail "the upgrade with the new package there failed"; }
+        [ "$(has "$work/up")" = 'console-0.2 plugin-hostd-0.27.1' ] || fail "the old package was not moved up: $(has "$work/up")"
+        start no; d "$work/no" 'old only' install console-0.2 && fail "the new console was installed beside the old package: $(has "$work/no")"
+        [ "$(has "$work/no")" = 'console-0.1 plugin-hostd-0.26.1' ] || fail "a refused install changed something: $(has "$work/no")"
+        grep -q 'conflicts with plugin-hostd < 0.27.1' "$work/no.log" || { cat "$work/no.log" >&2; fail "the refusal does not name the conflict"; }
+        mkdir -p "$work/fresh"; d "$work/fresh" only install console || { cat "$work/fresh.log" >&2; fail "a fresh install without the recommended package failed"; }
+        [ "$(has "$work/fresh")" = console-0.2 ] || fail "the fresh install holds $(has "$work/fresh")"
+        echo "ok   install: the old package is moved up with the new one there, refused by name without it; a fresh install without it works"
+    else echo "skip install arm: not root (CI's container is)"; fi
+else echo "skip install arm: no rpmbuild, dnf or createrepo_c here (CI runs it)"; fi
 
 # sabotage: an apply that floors nothing leaves omx-contract bare, and the arm above would go red
 # shellcheck disable=SC2016 # the pattern is the script's own literal text
