@@ -54,6 +54,10 @@ BARE = {line.split()[0] for line in open(os.path.join(os.path.dirname(os.path.re
                                          encoding='utf-8') if line.strip() and not line.startswith('#')}
 
 
+# a source under a version in apt-cache policy's table: the priority is right-aligned, so a pin at 1001 stands one column to the left
+SOURCE = re.compile(r'(?m)^ {6,10}-?\d+ (.*\S)')
+
+
 class Unresolved(Exception):
     """A dependency of ours whose floor cannot be written; the text names it."""
 
@@ -71,8 +75,8 @@ def installed_sources(policy):
             on = True
         elif re.match(r'^ {5}\S', line):
             on = False
-        elif on and re.match(r'^ {8}-?\d+ ', line):
-            out.append(line.split(None, 1)[1].strip())
+        elif on and (m := SOURCE.match(line)):
+            out.append(m.group(1))
     return out
 
 
@@ -89,7 +93,7 @@ def served_versions(policy):
         m = re.match(r'^ (?:\*\*\*| {3}) (\S+) -?\d+$', line)
         if m:
             cur = m.group(1)
-        elif cur and re.match(r'^ {8}-?\d+ ', line) and 'openmixer.org' in line and cur not in out:
+        elif cur and SOURCE.match(line) and 'openmixer.org' in line and cur not in out:
             out.append(cur)
     return out
 
@@ -171,7 +175,7 @@ def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
 
 def served_by_others(name):
     """whether any source at all serves <name>: Debian's own package of that name"""
-    return bool(re.search(r'(?m)^ {8}-?\d+ (?!/var/lib/dpkg/status)', run(APT_CACHE, 'policy', name)))
+    return any(src != '/var/lib/dpkg/status' for src in SOURCE.findall(run(APT_CACHE, 'policy', name)))
 
 
 def typed_versions(control):

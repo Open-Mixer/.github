@@ -128,6 +128,7 @@ mkset "$work/r40"
 [ "$(bash "$deps/deps-set.sh" find v0.40.0)" = devel/v0.40.0-deps ] || fail "find did not name the set"
 ds rpm devel/v0.40.0-deps 45 x86_64 || fail "a good set was refused: $(cat "$work/msg")"
 grep -q 'priority=1' "$work/etc/yum.repos.d/omx-deps.repo" || fail "the set's repository is not configured first"
+grep -q '^\[openmixer' "$work/etc/yum.repos.d/omx-deps.repo" || fail "the set's repository has no openmixer name: build-rpm/floors.sh takes its packages for somebody else's"
 ok "deps-set: no set finds nothing (base-url as before); a good set is configured as the first repository"
 
 rm -f "$work/etc/yum.repos.d/omx-deps.repo"

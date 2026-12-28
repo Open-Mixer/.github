@@ -17,8 +17,9 @@
 #       SHA256SUMS (one line per file in it).
 # Post: find: exit 0. rpm/deb: every file of the cell matches SHA256SUMS (SUMS-MARK) and, for rpm, is signed by a key of
 #       KEYS_DIR (the packages keys this repository pins, import-gpg-key/served-keys) (SIGNED-MARK); the repository is
-#       configured above every other (priority 1 / pin 1001). Exit 1 REFUSED (named, nothing configured), 2 not run.
-# Env:  KEYS_DIR, DEPS_DIR (/var/local/omx-deps), ETC (/etc, where the repository is configured), RPMDB (the rpm
+#       configured above every other (priority 1 / pin 1001), under a name the floor steps take for our channel's
+#       (openmixer-deps, a path with openmixer.org: build-rpm/floors.sh, build-deb/floors-deb.py). Exit 1 REFUSED (named, nothing configured), 2 not run.
+# Env:  KEYS_DIR, DEPS_DIR (/var/local/openmixer.org-deps), ETC (/etc, where the repository is configured), RPMDB (the rpm
 #       database the keys are imported into; empty the system one).
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
@@ -44,7 +45,7 @@ case $cmd in
   rpm|deb) rel=${2:?} rel_a=${3:?} arch=${4:?} ;;
   *) echo "::error::deps-set: find, cells, rpm or deb, not '$cmd'"; exit 2 ;;
 esac
-d=${DEPS_DIR:-/var/local/omx-deps}
+d=${DEPS_DIR:-/var/local/openmixer.org-deps}
 keys=${KEYS_DIR:-$here/../import-gpg-key/served-keys}
 etc=${ETC:-/etc}
 rk() { rpmkeys ${RPMDB:+--dbpath "$RPMDB"} "$@"; }
@@ -81,7 +82,7 @@ if [ "$cmd" = rpm ]; then
   done
   rm -f "$d/SHA256SUMS"
   createrepo_c -q "$d" >/dev/null
-  printf '[omx-deps]\nname=The build dependencies of this devel tag (%s)\nbaseurl=file://%s\nenabled=1\ngpgcheck=1\npriority=1\n' "$rel" "$d" > "$etc/yum.repos.d/omx-deps.repo"
+  printf '[openmixer-deps]\nname=The build dependencies of this devel tag (%s)\nbaseurl=file://%s\nenabled=1\ngpgcheck=1\npriority=1\n' "$rel" "$d" > "$etc/yum.repos.d/omx-deps.repo"
   for k in "$keys"/*.asc; do echo "gpgkey=file://$(readlink -f "$k")"; done >> "$etc/yum.repos.d/omx-deps.repo"
 else
   rm -f "$d/SHA256SUMS"

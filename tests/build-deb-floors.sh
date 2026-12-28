@@ -131,6 +131,18 @@ grep -q 'typed as 0.26.0~, older than the set this is built against: raised' "$w
 if weak 'Recommends: omx-clap-host'; then fail "apply passed a package of ours nobody serves"; fi
 grep -q 'Recommends omx-clap-host: no openmixer.org source of this build serves it' "$work/out" || fail "the refusal does not name it: $(cat "$work/out")"
 echo "ok   apply: a Recommends of ours has its floor and its Breaks, an older typed floor is raised, an unresolved one refused by name"
+# a packed set (devel-deps): a local source pinned at 1001, as apt 3.0 prints it, its priority one column to the left
+setdir=$(sed -n 's/^d=${DEPS_DIR:-\(.*\)}$/\1/p' "$here/.github/actions/devel-deps/deps-set.sh")
+[ -n "$setdir" ] || fail "deps-set.sh names no directory for the set"
+sed "s#^esac#  omx-clap-host) printf '%s\\\\n' 'omx-clap-host:' '  Installed: (none)' '  Version table:' '     0.45.2 1001' '       1001 file:$setdir ./ Packages' ;;\n&#" "$work/apt-cache3" > "$work/apt-cache4"
+chmod +x "$work/apt-cache4"; sed -i "s/apt-cache3/apt-cache4/" "$work/apt-cache4"
+inset() { printf '%s\n' 'Package: demo' 'Recommends: omx-clap-host' 'Description: demo' > "$work/control4"; FLOORS_APT_CACHE=$work/apt-cache4 python3 "$1" apply "$work/control4" > "$work/out" 2>&1; }
+inset "$F" || fail "a package only the packed set serves was refused: $(cat "$work/out")"
+[ "$(flat Recommends)" = 'Recommends: omx-clap-host (>= 0.45.2)' ] || fail "the set's version is not the floor: $(flat Recommends)"
+sed 's/ {6,10}-/ {8}-/' "$F" > "$work/s/sab-width.py"
+! cmp -s "$F" "$work/s/sab-width.py" || fail "the width sabotage did not apply"
+if inset "$work/s/sab-width.py"; then fail "sabotage: a source line read at eight columns only still passed"; fi
+echo "ok   apply: a Recommends only the packed set serves (pin 1001) has the set's version; read at eight columns it is refused"
 wdeb() { printf '%s\n' "$2" > "$work/$1.deb.recommends"; printf '%s\n' "$3" > "$work/$1.deb.breaks"; }
 wdeb wbare plugin-hostd ''; wdeb wnobreak 'plugin-hostd (>= 0.27.1)' 'plugin-hostd (<< 0.26.1)'
 wdeb wgood 'plugin-hostd (>= 0.27.1), openmixer-manual, linuxptp' 'plugin-hostd (<< 0.27.1)'
