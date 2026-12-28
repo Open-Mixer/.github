@@ -90,6 +90,7 @@ jobs:
       - run: tests/action-metadata-expressions.sh
       - run: tests/staged-cells.sh
       - run: tests/check-matrix.sh
+      - run: tests/installed-floors.sh
       - run: tests/build-deb-install-cells.sh
       - run: tests/binary-names.sh
       - run: tests/no-hardcoded-cells.sh

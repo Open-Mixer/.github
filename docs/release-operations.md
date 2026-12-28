@@ -1069,3 +1069,11 @@ channel serves no SRPMS) and every bookworm deb (it serves no bookworm). Those s
 rules them dropped; a second tag then removes them. openmixer-release 1-9 is left uninstallable from this channel alone,
 which dnf and apt never offer while 1-10 is the newest. The workflow, the script and the test are deleted once nothing is
 left to remove.
+
+### A sibling below its floor is named before anything compiles
+
+A check job that installs one of our packages from the channel and builds against it calls `installed-floors` between
+the install and the build, naming the packages. It reads each floor from the caller's `packaging/deps.txt` (a `-devel`
+package with no row of its own takes the row of the package it is built from) and the installed version, and a package
+below its floor ends the job with `needs <name> >= <floor>, found <version>` (`found none` when it is not installed),
+never a compiler error about a symbol the older package lacks. `tests/installed-floors.sh` holds it.

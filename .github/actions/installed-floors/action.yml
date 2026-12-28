@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: installed-floors
+description: Refuse, before anything compiles, a sibling package installed below the floor packaging/deps.txt declares
+
+# A job that installs a sibling of ours from a channel and then builds against it (a fuzz job, a pack job) calls this
+# between the install and the build. For each name it reads the floor from the caller's packaging/deps.txt (the one
+# place a floor is written; render.sh --floor, and for a -devel package the row of the package it is built from when it
+# has no row of its own) and the version the container has installed, and a package below its floor ends the job with
+# one line, `needs <name> >= <floor>, found <version>`, instead of a compiler error about a symbol the older package
+# lacks. A name that is not installed is refused the same way (`found none`). The caller has checked the repository out.
+
+inputs:
+  packages:
+    description: the packages to check, space separated (rpm names; on Debian each row's deb name is read and dpkg asked)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGES: ${{ inputs.packages }}
+      run: '"$GITHUB_ACTION_PATH/floors.sh" $PACKAGES'
