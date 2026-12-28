@@ -11,6 +11,8 @@
 #     (tampered) and an rpm not signed by a pinned key are REFUSED and nothing is configured; a good set is configured;
 #   - the workflows: the devel-prerelease job needs the whole build green (a failed cell attaches nothing), the build reads
 #     the set and never add-openmixer with one, and the live wait on pkg.0cs.lan never runs for a devel tag.
+#   - the reports: a build whose preflight is red, and one that a red job kept from beginning (release-stopped.yml), are reported
+#     to our hosts like a red build; a green release, a build that was not asked for and a private repository are not (REPORT-MARK).
 #   - deps-set: the empty set (no checksum line, no file: a tag with no channel dependency) configures nothing and exits 0;
 #     a file with no checksum line is REFUSED (EMPTY-SET-MARK).
 # Sabotage: each guard (VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK both ways, the build-green condition) removed goes red.
@@ -186,6 +188,47 @@ for wf in build-rpm.yml build-deb.yml; do
 done
 ok "build-rpm.yml, build-deb.yml: the prerelease needs the whole build green, the build reads the set alone, no live wait; the report needs every build, runs on our runner whatever the result, and says red unless all is green"
 
+# --- when a report is sent: the job's own condition, read with what GitHub gives it (REPORT-MARK) ---
+report_when() { # <workflow file>: 0 when the report runs in each case it is owed in, and in no other
+  python3 -I - "$1" <<'PY'
+import json, re, sys, yaml
+expr = yaml.safe_load(open(sys.argv[1]))["jobs"]["report"]["if"].strip()[3:-2]
+def runs(needs, private=False, ref="refs/tags/v1.2.3", cancelled=False):
+    ctx = {"github": {"event_name": "push", "ref": ref, "event": {"repository": {"private": private}}}, "inputs": {"target-repo": "", "needs": json.dumps(needs)}, "needs": needs}
+    def get(path):
+        cur = ctx
+        for k in path.split("."): cur = (cur or {}).get(k)
+        return "" if cur is None else cur
+    e = expr.replace("fromJSON(inputs.needs).*.result", "RESULTS")
+    e = re.sub(r"\b(?:github|inputs|needs)(?:\.[A-Za-z0-9_-]+)+", lambda m: "get(%r)" % m.group(0), e)
+    e = re.sub(r"!(?!=)", " not ", e.replace("||", " or ").replace("&&", " and ")).replace("false", "False")
+    return bool(eval(e, {"__builtins__": {}}, {"get": get, "RESULTS": [n["result"] for n in needs.values()], "contains": lambda a, b: b in a, "startsWith": lambda a, b: a.startswith(b), "cancelled": lambda: cancelled}))
+if "stopped" in sys.argv[1].rsplit("/", 1)[1]:
+    def job(*r): return {"j%d" % i: {"result": x, "outputs": {}} for i, x in enumerate(r)}
+    owed = [job("failure", "success", "skipped", "skipped"), job("success", "cancelled", "skipped", "skipped")]
+    none = [job("success", "success", "success", "success"), job("success", "skipped", "success", "skipped")]
+else:
+    def job(result, **out): return {"preflight": {"result": result, "outputs": {k.replace("_", "-"): v for k, v in out.items()}}}
+    owed = [job("success", deps_release="devel/v1.2.3-deps", count="2"), job("failure"), job("cancelled")]
+    none = [job("skipped"), job("success", deps_release="", count="2"), job("success", deps_release="devel/v1.2.3-deps", count="0")]
+for n in owed:
+    assert runs(n), "no report for %s" % n
+    assert not runs(n, private=True) and not runs(n, ref="refs/heads/devel") and not runs(n, cancelled=True), "a report of a private repository, a branch or a cancelled run for %s" % n
+for n in none: assert not runs(n), "a report for %s" % n
+PY
+}
+for wf in build-rpm.yml build-deb.yml release-stopped.yml; do
+  report_when "$root/.github/workflows/$wf" >/dev/null 2>&1 || { report_when "$root/.github/workflows/$wf"; fail "$wf: when the report is sent (REPORT-MARK)"; }
+done
+# the posting step as the runner runs it, with a script that says what it was given
+mkdir -p "$work/home/.local/share/omx/ops-run/ops/tools"
+printf '#!/bin/bash\nprintf "%%s|" "$@" "by=${GHR_STOPPED_BY:-}"; [ "$1" != --stopped ] || cat\n' > "$work/home/.local/share/omx/ops-run/ops/tools/gh-release-report.sh"
+post_step() { python3 -I -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["jobs"]["report"]["steps"][0]["run"])' "$root/.github/workflows/$1" > "$work/post.sh"
+  HOME=$work/home REPO=r TAG=v1.2.3 RESULT=red RUN_URL=https://run REL_URL=https://rel NEEDS='{"check": {"result": "failure"}}' bash -e "$work/post.sh"; }
+[ "$(post_step release-stopped.yml)" = '--stopped|r|v1.2.3|https://run|https://rel|by=|{"check": {"result": "failure"}}' ] || fail "release-stopped.yml: the report is not given the needs: $(post_step release-stopped.yml)"
+[ "$(GHR_STOPPED_BY=preflight post_step build-deb.yml)" = 'r|v1.2.3|deb|red|https://run|https://rel|by=preflight|' ] || fail "build-deb.yml: the report's words changed: $(GHR_STOPPED_BY=preflight post_step build-deb.yml)"
+ok "the reports: a red preflight and a job that was red before the builds are reported, a build that was not asked for, a private repository, a branch and a cancelled run are not (REPORT-MARK)"
+
 # --- the action: rpm and deb run in the build's container, which lacks gh, createrepo_c and dpkg-scanpackages (TOOLS-MARK) ---
 act_check() { # <action.yml>: 0 when the tools step precedes the run step for rpm and deb
   python3 -I - "$1" <<'PY'
@@ -234,4 +277,10 @@ wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE build-green: a prerel
 cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i '/^  report:$/,/^    steps:/s/    if: \${{ !cancelled() \&\& /    if: ${{ /' "$work/sab.yml"
 ! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage report-not-cancelled changed nothing"
 wf_check "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE report-not-cancelled: a report that a red build skips passed"
-ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK (both ways), TOOLS-MARK and the build-green condition each removed go red"
+cp "$root/.github/workflows/build-deb.yml" "$work/sab.yml"; sed -i "/^  report:\$/,/^    steps:/s/ needs.preflight.result != 'skipped' \&\& (needs.preflight.result != 'success' || / needs.preflight.result == 'success' \&\& (/" "$work/sab.yml"
+! cmp -s "$root/.github/workflows/build-deb.yml" "$work/sab.yml" || fail "sabotage red-preflight changed nothing"
+report_when "$work/sab.yml" >/dev/null 2>&1 && fail "SABOTAGE REPORT-MARK: a red preflight that nobody reports passed"
+sed "s/ \&\& (contains(fromJSON(inputs.needs).*$/ }}/" "$root/.github/workflows/release-stopped.yml" > "$work/sab-stopped.yml"
+! cmp -s "$root/.github/workflows/release-stopped.yml" "$work/sab-stopped.yml" || fail "sabotage no-red-job changed nothing"
+report_when "$work/sab-stopped.yml" >/dev/null 2>&1 && fail "SABOTAGE REPORT-MARK: a report after a green release passed"
+ok "sabotage: VERSION-MARK, SIGNED-MARK, WHOLE-MARK, SUMS-MARK, EMPTY-SET-MARK (both ways), TOOLS-MARK, REPORT-MARK and the build-green condition each removed go red"

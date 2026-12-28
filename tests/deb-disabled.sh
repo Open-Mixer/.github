@@ -39,8 +39,8 @@ def can_run(j, memo={}):
         memo[j] = True  # runs past a skipped need
     elif "!cancelled()" in cond or "success()" in cond:
         # `!cancelled()` replaces the implicit success(): the job runs past skipped needs unless its own condition names
-        # a result it must have; it then runs only if one of those jobs can
-        names = re.findall(r"needs\.([a-z-]+)\.result\s*==\s*'success'", cond)
+        # a result it must have, success or anything but skipped; it then runs only if one of those jobs can
+        names = re.findall(r"needs\.([a-z-]+)\.result\s*(?:==\s*'success'|!=\s*'skipped')", cond)
         memo[j] = not names or any(can_run(x) for x in names)
     else:
         memo[j] = all(can_run(x) for x in n)

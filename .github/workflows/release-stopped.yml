@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
+name: release-stopped
+# A release whose own checks are red never begins its builds: GitHub skips the jobs that call build-rpm.yml and build-deb.yml,
+# and with them the report those two send to our hosts. The hosts, which never ask GitHub, would wait for it to the end of
+# their time. This workflow sends that report: red, for each build that never began, with the names of the jobs that stopped it.
+# A caller adds one job after its builds. `needs` lists every job before the builds, and the builds by the names rpm and deb:
+#
+#   jobs:
+#     stopped:
+#       needs: [check, samepass, rpm, deb]
+#       if: ${{ !cancelled() }}
+#       uses: Open-Mixer/.github/.github/workflows/release-stopped.yml@openmixer-v1
+#       with:
+#         needs: ${{ toJSON(needs) }}
+#
+# Nothing runs when no job was red, and nothing outside a version tag of a public repository.
+on:
+  workflow_call:
+    inputs:
+      needs:
+        description: toJSON(needs) of the calling job, which needs the builds (rpm, deb) and every job before them
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  report:
+    name: Report the builds that never began to our hosts
+    # a cancelled result is a job's own (its time was over); a run cancelled by hand reports nothing
+    if: ${{ !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && (contains(fromJSON(inputs.needs).*.result, 'failure') || contains(fromJSON(inputs.needs).*.result, 'cancelled')) }}
+    runs-on: [self-hosted, host-msi]
+    timeout-minutes: 5
+    steps:
+      - name: Post the outcome on the bus
+        env:
+          NEEDS: ${{ inputs.needs }}
+          REPO: ${{ github.event.repository.name }}
+          TAG: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REL_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/devel/${{ github.ref_name }}
+        run: bash "$HOME/.local/share/omx/ops-run/ops/tools/gh-release-report.sh" --stopped "$REPO" "$TAG" "$RUN_URL" "$REL_URL" <<< "$NEEDS"

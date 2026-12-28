@@ -7,3 +7,5 @@ langpacks-fill.yml fill
 # the report of a public repository's devel tag: it posts on our bus through host-msi's bus clone (owner 2026-12-13)
 build-rpm.yml report
 build-deb.yml report
+# the same report when a job before the builds was red and they never began
+release-stopped.yml report

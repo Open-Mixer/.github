@@ -959,8 +959,9 @@ jobs:
   report:
     name: Report the devel tag to our hosts
     needs: [preflight, build, devel-prerelease-go, devel-prerelease]
-    # !cancelled(): past a failed build (a red is reported too), never past a preflight that did not run (enabled false)
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' && needs.preflight.outputs.deps-release != '' && needs.preflight.outputs.count != '0' }}
+    # !cancelled(): past a failed build (a red is reported too), never past a preflight that did not run (enabled false). A red
+    # preflight is a red report too: its outputs are not there to ask, and no build begins after it
+    if: ${{ !cancelled() && needs.preflight.result != 'skipped' && (needs.preflight.result != 'success' || needs.preflight.outputs.deps-release != '' && needs.preflight.outputs.count != '0') && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.event.repository.private == false && inputs.target-repo == '' }}
     runs-on: [self-hosted, host-msi]
     timeout-minutes: 5
     steps:
@@ -969,6 +970,8 @@ jobs:
           REPO: ${{ github.event.repository.name }}
           TAG: ${{ github.ref_name }}
           RESULT: ${{ needs.build.result == 'success' && needs.devel-prerelease.result == 'success' && 'green' || 'red' }}
+          # the name the hosts say for a build that never began
+          GHR_STOPPED_BY: ${{ needs.preflight.result != 'success' && 'preflight' || '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REL_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/devel/${{ github.ref_name }}
         run: bash "$HOME/.local/share/omx/ops-run/ops/tools/gh-release-report.sh" "$REPO" "$TAG" deb "$RESULT" "$RUN_URL" "$REL_URL"

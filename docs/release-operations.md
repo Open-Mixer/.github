@@ -20,6 +20,22 @@ permissions:
 Without `issues: write` the `report-failure` job still runs, and ends in an error naming the missing permission
 instead of a silent miss.
 
+## A release whose own checks are red
+
+`build-rpm.yml` and `build-deb.yml` report each version tag of a public repository to our hosts, green or red, also when their
+own `preflight` job is red. A `release.yml` that has jobs of its own before the builds adds `release-stopped.yml` after them: when
+one of those jobs is red GitHub skips the builds and their reports, and this workflow sends the red report in their place, with
+the names of the jobs that stopped them.
+
+```yaml
+  stopped:
+    needs: [check, samepass, rpm, deb]   # every job before the builds, and the builds
+    if: ${{ !cancelled() }}
+    uses: Open-Mixer/.github/.github/workflows/release-stopped.yml@openmixer-v1
+    with:
+      needs: ${{ toJSON(needs) }}
+```
+
 ## Artifact retention
 
 The organisation's Actions artifact storage is a quota shared by every repository, so a pull-request or lane run must not
