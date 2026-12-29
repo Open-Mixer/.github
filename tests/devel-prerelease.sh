@@ -242,6 +242,30 @@ assert "inputs.mode == 'rpm'" in tools[0]["if"] and "inputs.mode == 'deb'" in to
 assert "dnf install" in tools[0]["run"] and "apt-get install" in tools[0]["run"], "the tools step does not install on Fedora and Debian"
 PY
 }
+# RELEASE-SET-MARK: the versions released with the tag travel in the set, judged like its files, and stay for the floor steps
+listset() { # <files dir or empty> <the list as packed>: SHA256SUMS holds the list 'plugin-t 0.30.0'
+  reset; local d=$GHSTATE/devel%v0.40.0-deps; mkdir -p "$d" "$work/ls"; touch "$d/.draft"; rm -rf "$work/ls"; mkdir -p "$work/ls"
+  [ -z "$1" ] || cp "$1"/*.rpm "$work/ls/"
+  echo 'plugin-t 0.30.0' > "$work/ls/RELEASE-SET"
+  (cd "$work/ls" && sha256sum -- * > "$d/SHA256SUMS" && echo "$2" > RELEASE-SET && tar -cf "$d/deps.tar" -- *)
+}
+rm -f "$work/etc/yum.repos.d/omx-deps.repo"
+listset "$work/r40" 'plugin-t 0.30.0'
+ds rpm devel/v0.40.0-deps 45 x86_64 || fail "a set with a RELEASE-SET was refused: $(cat "$work/msg")"
+[ "$(cat "$work/deps/RELEASE-SET" 2>/dev/null)" = 'plugin-t 0.30.0' ] && [ -e "$work/etc/yum.repos.d/omx-deps.repo" ] || fail "RELEASE-SET is not beside the configured set"
+rm -f "$work/etc/yum.repos.d/omx-deps.repo"
+listset "$work/r40" 'plugin-t 9.9.9'
+ds rpm devel/v0.40.0-deps 45 x86_64 && fail "a changed RELEASE-SET was accepted"
+grep -q 'RELEASE-SET does not match' "$work/msg" && [ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] && [ ! -e "$work/deps/RELEASE-SET" ] || fail "a changed RELEASE-SET was not refused by name: $(cat "$work/msg")"
+for k in "rpm 45 aarch64" "deb trixie amd64"; do
+  listset '' 'plugin-t 0.30.0'
+  # shellcheck disable=SC2086 # the cell's three words
+  ds ${k%% *} devel/v0.40.0-deps ${k#* } || fail "a set of a RELEASE-SET alone was refused for $k: $(cat "$work/msg")"
+  [ -s "$work/deps/RELEASE-SET" ] && grep -q 'no repository configured' "$work/msg" || fail "a RELEASE-SET alone was not kept for $k: $(cat "$work/msg")"
+done
+[ ! -e "$work/etc/yum.repos.d/omx-deps.repo" ] && [ ! -e "$work/etc/apt/sources.list.d/omx-deps.list" ] || fail "a RELEASE-SET alone configured a repository"
+mkset "$work/r40"; ds rpm devel/v0.40.0-deps 44 x86_64 && fail "a set with no file for the cell and no RELEASE-SET was accepted"
+ok "deps-set: RELEASE-SET is judged by SHA256SUMS and kept for the floor steps, alone or beside packages (RELEASE-SET-MARK)"
 act_check "$deps/action.yml" >/dev/null 2>&1 || { act_check "$deps/action.yml"; fail "devel-deps: the tools step (TOOLS-MARK)"; }
 ok "devel-deps: rpm and deb install gh and the repository tool in the build's container before reading the set (TOOLS-MARK)"
 
@@ -249,6 +273,10 @@ ok "devel-deps: rpm and deb install gh and the repository tool in the build's co
 sab() { # <name> <file> <sed expression> <command that must now go wrong>
   cp "$2" "$work/sab"; sed -i "$3" "$work/sab"; ! cmp -s "$2" "$work/sab" || fail "sabotage $1 changed nothing"
 }
+sab RELEASE-SET-MARK "$deps/deps-set.sh" 's/ RELEASE-SET); else pats/); else pats/'
+listset "$work/r40" 'plugin-t 0.30.0'; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64; [ ! -e "$work/deps/RELEASE-SET" ] || fail "SABOTAGE RELEASE-SET-MARK: the list still came out"
+sab RELEASE-SET-SUMS "$deps/deps-set.sh" 's/ "${list\[@\]}"; do  # SUMS-MARK/; do  # SUMS-MARK/'
+listset "$work/r40" 'plugin-t 9.9.9'; DEPS=$work/sab ds rpm devel/v0.40.0-deps 45 x86_64 || fail "SABOTAGE RELEASE-SET-SUMS: a changed list is still refused"
 sab VERSION-MARK "$act/attach.sh" '/VERSION-MARK/s/^/: #/'
 reset; ATTACH=$work/sab at rpm "$work/r39" v0.40.0 && [ -n "$(asset_list v0.40.0)" ] || fail "SABOTAGE VERSION-MARK: still refused"
 # shellcheck disable=SC2016 # the sed expression names the script's own $keyid

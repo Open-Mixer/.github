@@ -27,16 +27,23 @@
 # path, a rich dependency or a capability such as pkgconfig(...) or a soname is left as it is: rpm generates those, and a
 # soname carries its floor in its versioned symbols. <name>%{?_isa} is <name>, of the build's architecture: it gets the floor
 # and keeps the macro, and the check reads it back as <name>(x86-64) or <name>(aarch-64).
+# RELEASE-SET-MARK: a package released in the same set as this one, that no repository serves for this architecture yet (two that
+# recommend each other: neither can be first), has its version in the release set's list: "<package> <version>" a line, '#' a
+# comment. The file is FLOORS_RELEASE_SET, or else RELEASE-SET beside the packed build dependencies (devel-deps/deps-set.sh puts it
+# at /var/local/openmixer.org-deps/RELEASE-SET). It is read last: an installed package or one any repository serves never takes its
+# version from it. The machine that packs the set writes it; no version in it is typed.
 # A recommended package of the spec itself gets the version this build gives it. One of ours (its name says so) that no
-# openmixer* repository serves has no version to write: apply REFUSES it by name. ../floors-bare.txt names those recommended
+# openmixer* repository serves and the release set does not list has no version to write: apply REFUSES it by name. ../floors-bare.txt names those recommended
 # bare on purpose. Any other name that nobody serves is left bare, and said.
-# Exit 0 done, 1 apply could not find or compare a version or check found a missing floor or conflict, 2 usage.
-# Env: FLOORS_RPM, FLOORS_DNF, FLOORS_RPMSPEC (tests).
+# Exit 0 done, 1 apply could not find or compare a version or check found a missing floor or conflict, 2 usage or a
+# release set that cannot be read.
+# Env: FLOORS_RELEASE_SET (the release set's list; one that is named must be there), FLOORS_RPM, FLOORS_DNF, FLOORS_RPMSPEC (tests).
 set -euo pipefail
 RPM=${FLOORS_RPM:-rpm}
 DNF=${FLOORS_DNF:-dnf}
 RPMSPEC=${FLOORS_RPMSPEC:-rpmspec}
 BARE=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../floors-bare.txt
+SET=${FLOORS_RELEASE_SET:-/var/local/openmixer.org-deps/RELEASE-SET}
 OWN=''   # "<name> <version>" of each package the spec makes (apply) or of each package checked (check)
 
 # ours <name>: prints the installed version of <name> when it is an OpenMixer package, else nothing
@@ -55,12 +62,37 @@ served() {
         awk '$1 ~ /^(openmixer|freereac)/ { print $2 }' | sort -V | tail -1
 }
 
+# read_set: PRE: none. POST: every line of the release set's list is "<package> <version>", each package once, or there is no list
+# and none was named; else exit 2 with the line.
+read_set() {
+    if [ ! -f "$SET" ]; then
+        [ -z "${FLOORS_RELEASE_SET:-}" ] || { echo "floors: the release set $SET (FLOORS_RELEASE_SET) is not there" >&2; exit 2; }
+        return 0
+    fi
+    awk '/^[ \t]*(#|$)/ { next }
+         NF != 2 || $1 !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*$/ || $2 !~ /^[0-9][A-Za-z0-9.~^+]*$/ { print "floors: not \"<package> <version>\" in the release set: " $0; bad = 1; next }
+         $1 in seen { print "floors: the release set lists " $1 " twice"; bad = 1 }
+         { seen[$1] = 1 }
+         END { exit bad }' "$SET" >&2 || exit 2
+}
+
+# listed <name>: prints the version the release set gives <name> when no repository at all serves that name, else nothing
+listed() {
+    local v
+    [ -f "$SET" ] || return 0
+    v=$(awk -v n="$1" '$1 == n { print $2; exit }' "$SET")
+    [ -z "$v" ] || [ -n "$("$DNF" -q repoquery --available --qf '%{repoid} %{version}\n' "$1" 2>/dev/null)" ] || echo "$v"
+}
+
 # against <name> <kind>: the version the build is made against: the installed one when it is ours; for a Requires
-# the build root does not install at all, the newest the openmixer repositories serve. A name installed from another
+# the build root does not install at all, the newest the openmixer repositories serve, else the release set's. A name installed from another
 # repository (Fedora's) is not ours, whatever our channel also serves.
 against() {
+    local v
     if "$RPM" -q "$1" >/dev/null 2>&1; then ours "$1"; return; fi
-    [ "$2" != Requires ] || served "$1"
+    [ "$2" = Requires ] || return 0
+    v=$(served "$1")
+    echo "${v:-$(listed "$1")}"
 }
 
 plain() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; }
@@ -121,10 +153,11 @@ apply() {
                         else
                             v=$(against "$name" "${kind/Recommends/Requires}")
                             why='not installed: the newest its openmixer and freereac repositories serve'
-                            [ -z "$(ours "$name")" ] || why='installed in the build root'
+                            if [ -n "$(ours "$name")" ]; then why='installed in the build root'
+                            elif [ -n "$v" ] && [ -z "$(served "$name")" ]; then why='from the release set: not served for this architecture yet'; fi
                             if [ -z "$v" ] && [ "$kind" = Recommends ] && ! "$RPM" -q "$name" >/dev/null 2>&1; then
                                 if house "$name"; then
-                                    echo "floors: $kind $w: no openmixer or freereac repository of this build serves it, so its floor cannot be written" >&2; bad=1
+                                    echo "floors: $kind $w: no openmixer or freereac repository of this build serves it and the release set does not list it, so its floor cannot be written" >&2; bad=1
                                 else echo "floor: none for $kind $w: not a package of ours"; fi
                             fi
                         fi
@@ -172,7 +205,7 @@ check() {
 }
 
 case ${1:-} in
-    apply) [ $# -eq 2 ] || { echo "usage: floors.sh apply <spec>" >&2; exit 2; }; apply "$2" ;;
-    check) shift; [ $# -ge 1 ] || { echo "usage: floors.sh check <rpm>..." >&2; exit 2; }; check "$@" ;;
+    apply) [ $# -eq 2 ] || { echo "usage: floors.sh apply <spec>" >&2; exit 2; }; read_set; apply "$2" ;;
+    check) shift; [ $# -ge 1 ] || { echo "usage: floors.sh check <rpm>..." >&2; exit 2; }; read_set; check "$@" ;;
     *) echo "usage: floors.sh apply <spec> | check <rpm>..." >&2; exit 2 ;;
 esac

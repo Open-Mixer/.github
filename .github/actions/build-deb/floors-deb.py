@@ -30,9 +30,12 @@ local file (the contract-bootstrap siblings: no source but /var/lib/dpkg/status)
 staged sibling's +git/~git suffix and a Debian revision are dropped, so the floor still holds once the real version is
 the channel's. An alternative (a | b), a versioned name, a substvar (${...}) and an architecture-qualified name are left
 as they are. The source stanza (Build-Depends) is never touched. A recommended package built beside it gets that build's
-version. One of ours (its name says so) that no openmixer.org source serves has no version to write: apply REFUSES it by
+version. RELEASE-SET-MARK: one released in the same set as this package, that no source serves for this architecture yet,
+has its version in the release set's list, read as build-rpm/floors.sh reads it ("<package> <version>" a line; the file
+FLOORS_RELEASE_SET names, else /var/local/openmixer.org-deps/RELEASE-SET), and last: installed or served wins.
+One of ours (its name says so) that no openmixer.org source serves and that list does not name has no version to write: apply REFUSES it by
 name. ../floors-bare.txt names those recommended bare on purpose. Any other name nobody serves is left bare, and said.
-Exit 0 done, 1 a check found one or apply could not find a version, 2 usage.
+Exit 0 done, 1 a check found one or apply could not find a version, 2 usage or a release set that cannot be read.
 A name not installed at all is ours when an openmixer.org source serves it; a name installed from Debian is not, whatever
 our channel also serves. FLOORS_DPKG_QUERY, FLOORS_APT_CACHE, FLOORS_DPKG_DEB, FLOORS_DPKG name the tools (tests).
 """
@@ -45,6 +48,7 @@ DPKG_QUERY = os.environ.get('FLOORS_DPKG_QUERY', 'dpkg-query')
 APT_CACHE = os.environ.get('FLOORS_APT_CACHE', 'apt-cache')
 DPKG_DEB = os.environ.get('FLOORS_DPKG_DEB', 'dpkg-deb')
 DPKG = os.environ.get('FLOORS_DPKG', 'dpkg')
+SET = os.environ.get('FLOORS_RELEASE_SET') or '/var/local/openmixer.org-deps/RELEASE-SET'
 PLAIN = re.compile(r'^[a-z0-9][a-z0-9.+-]+$')
 FIELDS = ('Depends', 'Pre-Depends')
 VERSIONED = re.compile(r'^([a-z0-9][a-z0-9.+-]+) \(>= ([^)$]+)\)$')
@@ -66,6 +70,30 @@ def ours_source(src):
 
 class Unresolved(Exception):
     """A dependency of ours whose floor cannot be written; the text names it."""
+
+
+def read_set():
+    """The release set's list as {package: version}. POST: every line of it is "<package> <version>", each package once, and
+    a file FLOORS_RELEASE_SET names is there; else exit 2 with the line. No list at the default place is an empty one."""
+    if not os.path.isfile(SET):
+        if os.environ.get('FLOORS_RELEASE_SET'):
+            sys.exit(_unread(f'the release set {SET} (FLOORS_RELEASE_SET) is not there'))
+        return {}
+    out = {}
+    for line in open(SET, encoding='utf-8').read().splitlines():
+        if not line.strip() or line.strip().startswith('#'):
+            continue
+        if not (m := re.fullmatch(r'\s*([A-Za-z0-9][A-Za-z0-9._+-]*)\s+([0-9][A-Za-z0-9.~^+]*)\s*', line)):
+            sys.exit(_unread(f'not "<package> <version>" in the release set: {line}'))
+        if m.group(1) in out:
+            sys.exit(_unread(f'the release set lists {m.group(1)} twice'))
+        out[m.group(1)] = m.group(2)
+    return out
+
+
+def _unread(why):
+    print(f'floors: {why}', file=sys.stderr)
+    return 2
 
 
 def run(*args):
@@ -113,9 +141,13 @@ def newest(versions):
     return best
 
 
+LISTED = {}      # the release set's list, read by main
+FROM_SET = set()  # the names whose floor came from it
+
+
 def ours(name, cache={}):
     """The upstream version of an installed OpenMixer package; for a name not installed at all, of the newest version
-    an openmixer.org source serves; else None."""
+    an openmixer.org source serves, or, when no source at all serves it, the release set lists; else None."""
     if name in cache:
         return cache[name]
     v = run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', name).strip()
@@ -128,6 +160,9 @@ def ours(name, cache={}):
     elif not v:
         top = newest(served_versions(run(APT_CACHE, 'policy', name)))
         got = upstream(top) if top else None
+        if not got and name in LISTED and not served_by_others(name):
+            got = LISTED[name]
+            FROM_SET.add(name)
     cache[name] = got
     return got
 
@@ -165,7 +200,9 @@ def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
             v = own.get(d) if weak else None
             v = v or ours(d)
             if v:
-                print(f'floor: {d} (>= {v}) (installed in the build root, else the newest its openmixer sources serve)')
+                why = 'from the release set: not served for this architecture yet' if d in FROM_SET and d not in own else \
+                    'installed in the build root, else the newest its openmixer sources serve'
+                print(f'floor: {d} (>= {v}) ({why})')
                 out.append(f'{d} (>= {v})')
                 if weak:
                     breaks.append(f'{d} (<< {v})')
@@ -173,7 +210,7 @@ def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
                 continue
             if weak and not run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', d).startswith('install ok installed '):
                 if HOUSE.match(d) and not served_by_others(d):
-                    raise Unresolved(f'{field} {d}: no openmixer.org or freereac.github.io source of this build serves it, so its floor cannot be written')
+                    raise Unresolved(f'{field} {d}: no openmixer.org or freereac.github.io source of this build serves it and the release set does not list it, so its floor cannot be written')
                 print(f'floor: none for {field} {d}: not a package of ours')
         out.append(d)
     return sep.join(out), n, breaks
@@ -318,6 +355,8 @@ def check(debs):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) >= 3 and sys.argv[1] in ('apply', 'apply-deb', 'check'):
+        LISTED.update(read_set())
     if len(sys.argv) == 3 and sys.argv[1] == 'apply':
         try:
             apply(sys.argv[2])

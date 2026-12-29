@@ -178,6 +178,59 @@ P=$work/s/sab-breaks.py weak 'Recommends: plugin-hostd'
 [ -z "$(flat Breaks)" ] || fail "the Breaks sabotage did not take"
 echo "ok   sabotage: without the Breaks the weak arm goes red"
 
+# RELEASE-SET-MARK: a package of the same release set that no source serves for this architecture yet has the list's version;
+# an installed one, and one any source serves, never takes it from the list
+cat > "$work/apt-cache5" <<'X'
+#!/bin/bash
+case ${@: -1} in
+  omx-contract) printf '%s\n' "omx-contract:" '  Installed: 0.23.2' '  Version table:' ' *** 0.23.2 500' '        500 https://www.openmixer.org/deb trixie/main amd64 Packages' '        100 /var/lib/dpkg/status' ;;
+  only-debian) printf '%s\n' 'only-debian:' '  Installed: (none)' '  Version table:' '     2.0-1 500' '        500 http://deb.debian.org/debian trixie/main amd64 Packages' ;;
+  *) exec "$(dirname "$0")/apt-cache3" "$@" ;;
+esac
+X
+chmod +x "$work/apt-cache5"
+printf '%s\n' '# the set' 'omx-clap-host 0.45.2' 'plugin-hostd 0.30.0' 'omx-contract 9.9.9' 'only-debian 9.9.9' 'libplugin-qualification-db0 0.4.1' > "$work/RELEASE-SET"
+listed() { # <floors-deb.py>
+    printf '%s\n' 'Package: demo' 'Depends: libplugin-qualification-db0' 'Recommends: omx-clap-host, plugin-hostd, omx-contract, only-debian' 'Description: demo' > "$work/control4"
+    cp "$work/control4" "$work/control4.orig"
+    FLOORS_RELEASE_SET=$work/RELEASE-SET FLOORS_APT_CACHE=$work/apt-cache5 python3 "$1" apply "$work/control4" > "$work/out" 2>&1
+}
+asked() {
+    [ "$(flat Depends)" = 'Depends: libplugin-qualification-db0 (>= 0.4.1)' ] &&
+        [ "$(flat Recommends)" = 'Recommends: omx-clap-host (>= 0.45.2), plugin-hostd (>= 0.27.1), omx-contract (>= 0.23.2), only-debian' ] &&
+        [ "$(flat Breaks)" = 'Breaks: omx-clap-host (<< 0.45.2), plugin-hostd (<< 0.27.1), omx-contract (<< 0.23.2)' ]
+}
+listed "$F" || fail "a package of the release set was refused: $(cat "$work/out")"
+asked || fail "the floors of the release set are not as they must be: $(cat "$work/control4")"
+grep -qxF 'floor: omx-clap-host (>= 0.45.2) (from the release set: not served for this architecture yet)' "$work/out" || fail "the log does not say the floor came from the release set: $(cat "$work/out")"
+! grep -q 'plugin-hostd (>= .*from the release set' "$work/out" || fail "a served one is said to come from the release set"
+wdeb lbare omx-clap-host ''; wdeb lgood 'omx-clap-host (>= 0.45.2)' 'omx-clap-host (<< 0.45.2)'
+lchk() { FLOORS_RELEASE_SET=$work/RELEASE-SET chk "$1"; }
+if lchk lbare; then fail "check passed a bare Recommends of a package of the release set"; fi
+grep -q 'lbare.deb Recommends omx-clap-host with no version' "$work/out" || fail "check does not name it: $(cat "$work/out")"
+lchk lgood || fail "check refused a floor of the release set: $(cat "$work/out")"
+unread() { # <what> <words>
+    if listed "$F"; then fail "apply passed $1"; fi
+    grep -qF "$2" "$work/out" || fail "$1 is not named: $(cat "$work/out")"
+    cmp -s "$work/control4" "$work/control4.orig" || fail "$1: the control file was changed"
+}
+cp "$work/RELEASE-SET" "$work/set.list"
+echo 'plugin-hostd-protocol >= 0.30.0' >> "$work/RELEASE-SET"; unread 'a line that is no version' 'not "<package> <version>" in the release set: plugin-hostd-protocol >= 0.30.0'
+{ cat "$work/set.list"; echo 'omx-clap-host 0.45.3'; } > "$work/RELEASE-SET"; unread 'a package listed twice' 'the release set lists omx-clap-host twice'
+grep -v omx-clap-host "$work/set.list" > "$work/RELEASE-SET"; unread 'a package in neither place' 'Recommends omx-clap-host: no openmixer.org or freereac.github.io source of this build serves it and the release set does not list it'
+rm "$work/RELEASE-SET"; unread 'a named list that is not there' "the release set $work/RELEASE-SET (FLOORS_RELEASE_SET) is not there"
+cp "$work/set.list" "$work/RELEASE-SET"
+grep -qF "os.environ.get('FLOORS_RELEASE_SET') or '$setdir/RELEASE-SET'" "$F" || fail "floors-deb.py does not read the RELEASE-SET that deps-set.sh keeps in $setdir"
+echo "ok   release set: read last, for what nobody serves; its floor has its Breaks and is said; an unread line, a double, a missing file are refused"
+sab() { # <name> <sed>
+    sed "$2" "$F" > "$work/s/sab-set.py"; ! cmp -s "$F" "$work/s/sab-set.py" || fail "the $1 sabotage did not apply"
+    ! { listed "$work/s/sab-set.py" && asked; } || fail "the $1 sabotage did not take"
+}
+sab 'list never read' 's/^        if not got and name in LISTED .*$/        if False:/'
+sab 'list before the served one' 's/^        if not got and name in LISTED .*$/        if name in LISTED:/'
+sab "another source's own taken from the list" 's/ and not served_by_others(name):$/:/'
+echo "ok   sabotage: a list never read, read before the sources, or read for a package another one serves turns the arm red"
+
 # the install, with real packages and the real apt: an old plugin-hostd beside a new console that apply-deb floored
 if [ "${FLOORS_INSTALL:-}" = 1 ]; then
     mk() { # <package> <version> <folder> [control line]

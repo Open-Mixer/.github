@@ -14,11 +14,14 @@
 #   deps-set.sh deb <release> <suite> <arch>     the set's debs of <suite>/<arch> (and all) as a local apt source
 #
 # Pre:  gh with GH_TOKEN (a draft is read with contents: write), GH_REPO. The set is deps.tar (the files, flat) and
-#       SHA256SUMS (one line per file in it).
+#       SHA256SUMS (one line per file in it). One file in it may be RELEASE-SET (RELEASE-SET-MARK): "<package> <version>"
+#       lines, the packages of ours the tag recommends that are released with it and have no build for a cell yet.
 # Post: find: exit 0. rpm/deb: every file of the cell matches SHA256SUMS (SUMS-MARK) and, for rpm, is signed by a key of
 #       KEYS_DIR (the packages keys this repository pins, import-gpg-key/served-keys) (SIGNED-MARK); the repository is
 #       configured above every other (priority 1 / pin 1001), under a name the floor steps take for our channel's
-#       (openmixer-deps, a path with openmixer.org: build-rpm/floors.sh, build-deb/floors-deb.py). Exit 1 REFUSED (named, nothing configured), 2 not run.
+#       (openmixer-deps, a path with openmixer.org: build-rpm/floors.sh, build-deb/floors-deb.py). RELEASE-SET is judged by
+#       SHA256SUMS like every file and stays in DEPS_DIR, where those two read it. A set that holds it and no package for
+#       the cell configures no repository, says so and exits 0. Exit 1 REFUSED (named, nothing configured), 2 not run.
 # Env:  KEYS_DIR, DEPS_DIR (/var/local/openmixer.org-deps), ETC (/etc, where the repository is configured), RPMDB (the rpm
 #       database the keys are imported into; empty the system one).
 set -euo pipefail
@@ -62,17 +65,23 @@ if ! grep -qvE '^[[:space:]]*(#|$)' "$d/SHA256SUMS" && [ -z "$(tar -tf "$d/deps.
   rm -rf "$d"; exit 0
 fi
 [ -s "$d/SHA256SUMS" ] || { echo "::error::REFUSED deps-set: $rel has no checksum line but deps.tar holds files; nothing configured"; exit 1; }
-if [ "$cmd" = rpm ]; then pats=("*.fc$rel_a.$arch.rpm" "*.fc$rel_a.noarch.rpm"); else pats=("*_${rel_a}_$arch.deb" "*_${rel_a}_all.deb"); fi
+if [ "$cmd" = rpm ]; then pats=("*.fc$rel_a.$arch.rpm" "*.fc$rel_a.noarch.rpm" RELEASE-SET); else pats=("*_${rel_a}_$arch.deb" "*_${rel_a}_all.deb" RELEASE-SET); fi
 tar -xf "$d/deps.tar" -C "$d" --no-same-owner --no-wildcards-match-slash --wildcards "${pats[@]}" 2>/dev/null || true
 rm -f "$d/deps.tar"
 shopt -s nullglob
 files=("$d"/*.rpm "$d"/*.deb)
-[ "${#files[@]}" -gt 0 ] || { echo "::error::REFUSED deps-set: $rel holds nothing for $cmd $rel_a/$arch; nothing configured"; exit 1; }
-for f in "${files[@]}"; do  # SUMS-MARK
+list=("$d"/RELEASE-SET*)  # RELEASE-SET-MARK
+[ $((${#files[@]} + ${#list[@]})) -gt 0 ] || { echo "::error::REFUSED deps-set: $rel holds nothing for $cmd $rel_a/$arch; nothing configured"; exit 1; }
+for f in "${files[@]}" "${list[@]}"; do  # SUMS-MARK
   b=$(basename "$f") s=$(sha256sum "$f" | cut -d' ' -f1)
   awk -v b="$b" -v s="$s" '$2 == b || $2 == "*" b { found = 1; ok = ($1 == s) } END { exit !(found && ok) }' "$d/SHA256SUMS" ||
     { echo "::error::REFUSED deps-set: $b does not match the SHA256SUMS of $rel; nothing configured"; rm -rf "$d"; exit 1; }
 done
+if [ "${#files[@]}" = 0 ]; then
+  rm -f "$d/SHA256SUMS"
+  echo "deps-set: $rel holds no package for $cmd $rel_a/$arch, only the versions released with it (RELEASE-SET); no repository configured"
+  exit 0
+fi
 if [ "$cmd" = rpm ]; then
   for k in "$keys"/*.asc; do rk --import "$k"; done
   for f in "${files[@]}"; do  # SIGNED-MARK

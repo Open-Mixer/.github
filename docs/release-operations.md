@@ -1070,6 +1070,16 @@ rules them dropped; a second tag then removes them. openmixer-release 1-9 is lef
 which dnf and apt never offer while 1-10 is the newest. The workflow, the script and the test are deleted once nothing is
 left to remove.
 
+### A recommended package that is released in the same set
+
+`build-rpm/floors.sh` and `build-deb/floors-deb.py` write each floor from the version the repositories of the build serve.
+When a package recommends another of ours that is released with it and has no build for the architecture yet, no
+repository serves it. The version then comes from the release set: a file of `<package> <version>` lines, named by
+`FLOORS_RELEASE_SET`, else `/var/local/openmixer.org-deps/RELEASE-SET`, where `devel-deps` puts the RELEASE-SET of the
+tag's dependency set after checking it against SHA256SUMS. An installed or served package always wins over the list, and
+a name in neither is refused. The scripts that pack a release write the list from the versions they release; nobody
+types one. `tests/build-rpm-floors.sh`, `tests/build-deb-floors.sh` and `tests/devel-prerelease.sh` hold it.
+
 ### A sibling below its floor is named before anything compiles
 
 A check job that installs one of our packages from the channel and builds against it calls `installed-floors` between

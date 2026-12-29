@@ -172,6 +172,47 @@ cp "$work/weak.orig" "$work/weak"; bash "$work/sab/build-rpm/floors.sh" apply "$
 ! diff -q "$work/weak.want" "$work/weak" >/dev/null || fail "the conflict sabotage did not take"
 echo "ok   sabotage: without the conflict the weak arm goes red"
 
+# RELEASE-SET-MARK: a package of the same release set that no repository serves for this architecture yet has the list's version;
+# an installed one, and one any repository serves, never takes it from the list
+printf '%s\n' '# the set' 'omx-clap-host 0.45.2' 'plugin-hostd 0.30.0' 'omx-contract 9.9.9' 'only-fedora 9.9.9' 'libplugin-qualification-db 0.4.1' > "$work/RELEASE-SET"
+printf '%s\n' 'Name: demo' 'Recommends: omx-clap-host' 'Recommends: plugin-hostd, omx-contract, only-fedora' 'Requires: libplugin-qualification-db%{?_isa}' \
+    'Recommends: omx-clap-host >= 0.40' 'BuildRequires: omx-clap-host' > "$work/set.orig"
+printf '%s\n' 'Name: demo' 'Recommends: omx-clap-host >= 0.45.2' 'Conflicts: omx-clap-host < 0.45.2' \
+    'Recommends: plugin-hostd >= 0.27.1, omx-contract >= 0.23.2, only-fedora' 'Conflicts: plugin-hostd < 0.27.1' 'Conflicts: omx-contract < 0.23.2' \
+    'Requires: libplugin-qualification-db%{?_isa} >= 0.4.1' 'Recommends: omx-clap-host >= 0.45.2' 'Conflicts: omx-clap-host < 0.45.2' 'BuildRequires: omx-clap-host' > "$work/set.want"
+listed() { cp "$work/set.orig" "$work/set"; FLOORS_RELEASE_SET=$work/RELEASE-SET bash "$1" apply "$work/set" > "$work/out" 2>&1; }
+listed "$F" || fail "a package of the release set was refused: $(cat "$work/out")"
+diff "$work/set.want" "$work/set" >&2 || fail "the floors of the release set are not as they must be (above: < wanted, > written)"
+grep -qF 'floor: Recommends omx-clap-host >= 0.45.2 (from the release set: not served for this architecture yet)' "$work/out" || fail "the log does not say the floor came from the release set: $(cat "$work/out")"
+! grep -q 'plugin-hostd >= .*from the release set' "$work/out" || fail "a served one is said to come from the release set"
+weakrpm lbare omx-clap-host ''; weakrpm lgood 'omx-clap-host >= 0.45.2' 'omx-clap-host < 0.45.2'
+if FLOORS_RELEASE_SET=$work/RELEASE-SET bash "$F" check "$work/lbare.rpm" > "$work/out" 2>&1; then fail "check passed a bare Recommends of a package of the release set"; fi
+grep -q 'lbare.rpm recommends omx-clap-host with no version' "$work/out" || fail "check does not name it: $(cat "$work/out")"
+FLOORS_RELEASE_SET=$work/RELEASE-SET bash "$F" check "$work/lgood.rpm" > "$work/out" 2>&1 || fail "check refused a floor of the release set: $(cat "$work/out")"
+unread() { # <what> <words>
+    if listed "$F"; then fail "apply passed $1"; fi
+    grep -qF "$2" "$work/out" || fail "$1 is not named: $(cat "$work/out")"
+    cmp -s "$work/set" "$work/set.orig" || fail "$1: the spec was changed"
+}
+cp "$work/RELEASE-SET" "$work/set.list"
+echo 'plugin-hostd-protocol >= 0.30.0' >> "$work/RELEASE-SET"; unread 'a line that is no version' 'not "<package> <version>" in the release set: plugin-hostd-protocol >= 0.30.0'
+{ cat "$work/set.list"; echo 'omx-clap-host 0.45.3'; } > "$work/RELEASE-SET"; unread 'a package listed twice' 'the release set lists omx-clap-host twice'
+grep -v omx-clap-host "$work/set.list" > "$work/RELEASE-SET"; unread 'a package in neither place' 'Recommends omx-clap-host: no openmixer or freereac repository of this build serves it and the release set does not list it'
+rm "$work/RELEASE-SET"; unread 'a named list that is not there' "the release set $work/RELEASE-SET (FLOORS_RELEASE_SET) is not there"
+cp "$work/set.list" "$work/RELEASE-SET"
+# the place deps-set.sh keeps it is the place read when no variable names one
+setdir=$(sed -n 's/^d=${DEPS_DIR:-\(.*\)}$/\1/p' "$here/.github/actions/devel-deps/deps-set.sh")
+grep -qF "\${FLOORS_RELEASE_SET:-$setdir/RELEASE-SET}" "$F" || fail "floors.sh does not read the RELEASE-SET that deps-set.sh keeps in $setdir"
+echo "ok   release set: read last, for what nobody serves; its floor has its conflict and is said; an unread line, a double, a missing file are refused"
+sab() { # <name> <sed>: the arm above must read another file
+    sed "$2" "$F" > "$work/sab/build-rpm/floors.sh"; ! cmp -s "$F" "$work/sab/build-rpm/floors.sh" || fail "the $1 sabotage did not apply"
+    ! { listed "$work/sab/build-rpm/floors.sh" && cmp -s "$work/set.want" "$work/set"; } || fail "the $1 sabotage did not take"
+}
+sab 'list never read' 's/^    echo "${v:-$(listed "$1")}"$/    echo "$v"/'
+sab 'list before the served one' 's/^    v=$(served "$1")$/    v=$(awk -v n="$1" "\\$1 == n { print \\$2 }" "$SET"); v=${v:-$(served "$1")}/'
+sab "another repository's own taken from the list" 's/ || \[ -n "$("$DNF" -q repoquery --available .*)" \] || echo "$v"$/ || echo "$v"/'
+echo "ok   sabotage: a list never read, read before the repositories, or read for a package another one serves turns the arm red"
+
 # the install, with real packages and the real rpm and dnf: an old plugin-hostd beside a new console built by apply
 if command -v rpmbuild >/dev/null && command -v dnf >/dev/null && command -v createrepo_c >/dev/null; then
     mk() { # <spec file> <repo dir>
