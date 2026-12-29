@@ -129,6 +129,8 @@ else:
         ("a pull request into devel asking staging-bootstrap", "pull_request", "devel", "true", "true", "openmixer-release", True, True, True),
         ("a pull request into devel on FreeREAC's channel", "pull_request", "devel", "false", "false", "freereac-release", False, None, None),
         ("a pull request into main", "pull_request", "main", "false", "false", "openmixer-release", False, None, None),
+        ("a pull request into a line cut from devel", "pull_request", "integration/" + "next", "false", "false", "openmixer-release", True, True, False),
+        ("a pull request into a branch only named like one", "pull_request", "integration", "false", "false", "openmixer-release", False, None, None),
         # a push to devel reads the ONE devel channel (devel-level.sh), and staging with it, never as a pull request
         ("a push to devel", "push@refs/heads/devel", "", "false", "false", "openmixer-release", True, False, False),
         ("a staged dispatch", "workflow_dispatch", "", "true", "false", "openmixer-release", True, False, False),

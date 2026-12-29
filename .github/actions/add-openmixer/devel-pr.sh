@@ -7,7 +7,8 @@
 #
 # A pull request into devel builds and installs against the staging channel (devel -> staging -> prod, .github#270),
 # and add-openmixer adds it for one. Two runs are that pull request:
-#   - a pull_request (or pull_request_target) event whose base is devel;
+#   - a pull_request (or pull_request_target) event whose base is devel, or integration/<name>: a
+#     line cut from devel that is merged back into it, so its code already needs what devel serves;
 #   - a workflow_dispatch of a branch that is the head of an OPEN pull request of this repository into devel. ci.yml is
 #     dispatch-only (no heavy Action on a push or a pull request): green-merge and devel-chain dispatch it on the pull
 #     request's head branch, where github.base_ref is empty, so the base is asked of the API (pulls?head=<owner>:<branch>
@@ -27,6 +28,7 @@ answer() { echo "devel-pr=$1" >> "$GITHUB_OUTPUT"; echo "add-openmixer: $2"; exi
 case ${EVENT:-} in
   pull_request|pull_request_target)
     [ "${BASE_REF:-}" = devel ] && answer true "a pull request into devel: the staging channel is read"
+    case ${BASE_REF:-} in integration/?*) answer true "a pull request into $BASE_REF, a line cut from devel: the staging channel is read" ;; esac
     answer false "a pull request into ${BASE_REF:-?}: the real channel" ;;
   workflow_dispatch) ;;
   *) answer false "a $EVENT run: no pull request" ;;
