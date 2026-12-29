@@ -45,13 +45,14 @@ ours() {
     v=$("$RPM" -q --qf '%{VERSION}\n' "$1" 2>/dev/null | head -1) || return 0
     [ -n "$v" ] || return 0
     repo=$("$DNF" -q repoquery --installed --qf '%{from_repo}\n' "$1" 2>/dev/null | head -1) || return 0
-    case $repo in openmixer*|@commandline) echo "$v" ;; esac
+    case $repo in openmixer*|freereac*|@commandline) echo "$v" ;; esac
 }
 
-# served <name>: prints the newest version of <name> an enabled openmixer* repository serves, else nothing
+# served <name>: prints the newest version of <name> an enabled openmixer* or freereac* repository serves (FreeREAC's channel is
+# added beside ours by add-openmixer, release-package freereac-release; its packages, reac-pw, are floored as ours are), else nothing
 served() {
     "$DNF" -q repoquery --available --qf '%{repoid} %{version}\n' "$1" 2>/dev/null |
-        awk '$1 ~ /^openmixer/ { print $2 }' | sort -V | tail -1
+        awk '$1 ~ /^(openmixer|freereac)/ { print $2 }' | sort -V | tail -1
 }
 
 # against <name> <kind>: the version the build is made against: the installed one when it is ours; for a Requires
@@ -119,11 +120,11 @@ apply() {
                         elif [ "$kind" = Recommends ] && [ -n "$(own "$name")" ]; then v=$(own "$name") why='made by this spec'
                         else
                             v=$(against "$name" "${kind/Recommends/Requires}")
-                            why='not installed: the newest its openmixer repositories serve'
+                            why='not installed: the newest its openmixer and freereac repositories serve'
                             [ -z "$(ours "$name")" ] || why='installed in the build root'
                             if [ -z "$v" ] && [ "$kind" = Recommends ] && ! "$RPM" -q "$name" >/dev/null 2>&1; then
                                 if house "$name"; then
-                                    echo "floors: $kind $w: no openmixer repository of this build serves it, so its floor cannot be written" >&2; bad=1
+                                    echo "floors: $kind $w: no openmixer or freereac repository of this build serves it, so its floor cannot be written" >&2; bad=1
                                 else echo "floor: none for $kind $w: not a package of ours"; fi
                             fi
                         fi

@@ -56,6 +56,12 @@ BARE = {line.split()[0] for line in open(os.path.join(os.path.dirname(os.path.re
 
 # a source under a version in apt-cache policy's table: the priority is right-aligned, so a pin at 1001 stands one column to the left
 SOURCE = re.compile(r'(?m)^ {6,10}-?\d+ (.*\S)')
+# the channels of the house: ours and FreeREAC's (add-openmixer, release-package freereac-release, adds the second beside the first)
+CHANNEL_HOSTS = ('openmixer.org', 'freereac.github.io')
+
+
+def ours_source(src):
+    return any(h in src for h in CHANNEL_HOSTS)
 
 
 class Unresolved(Exception):
@@ -87,13 +93,13 @@ def upstream(version):
 
 
 def served_versions(policy):
-    """Every version apt-cache policy's version table lists with an openmixer.org source."""
+    """Every version apt-cache policy's version table lists with an openmixer.org or freereac.github.io source."""
     out, cur = [], None
     for line in policy.splitlines():
         m = re.match(r'^ (?:\*\*\*| {3}) (\S+) -?\d+$', line)
         if m:
             cur = m.group(1)
-        elif cur and SOURCE.match(line) and 'openmixer.org' in line and cur not in out:
+        elif cur and SOURCE.match(line) and ours_source(line) and cur not in out:
             out.append(cur)
     return out
 
@@ -117,7 +123,7 @@ def ours(name, cache={}):
     if v.startswith('install ok installed '):
         inst = v.split()[-1]
         sources = installed_sources(run(APT_CACHE, 'policy', name))
-        if any('openmixer.org' in src for src in sources) or sources == ['/var/lib/dpkg/status']:
+        if any(ours_source(src) for src in sources) or sources == ['/var/lib/dpkg/status']:
             got = upstream(inst)
     elif not v:
         top = newest(served_versions(run(APT_CACHE, 'policy', name)))
@@ -167,7 +173,7 @@ def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
                 continue
             if weak and not run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', d).startswith('install ok installed '):
                 if HOUSE.match(d) and not served_by_others(d):
-                    raise Unresolved(f'{field} {d}: no openmixer.org source of this build serves it, so its floor cannot be written')
+                    raise Unresolved(f'{field} {d}: no openmixer.org or freereac.github.io source of this build serves it, so its floor cannot be written')
                 print(f'floor: none for {field} {d}: not a package of ours')
         out.append(d)
     return sep.join(out), n, breaks

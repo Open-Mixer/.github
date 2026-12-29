@@ -63,7 +63,8 @@ ok "install-staged takes packages, tree and token, prints one line and installs 
 
 # ---- the reusable workflows, rendered
 python3 -I - "$here/.github/workflows/build-rpm.yml" "$here/.github/workflows/build-deb.yml" <<'PY'
-import json, re, sys, yaml
+import json, os, re, sys, yaml
+sys.path.insert(0, os.path.join(os.path.dirname(sys.argv[1]), "..", "..", "tests")); from channel_steps import first_channel, second_problems
 
 class O(dict):
     __getattr__ = dict.get
@@ -144,7 +145,9 @@ def check(path, kind):
         f"{path}: a staged run still narrows the matrix somewhere"
     steps = build["steps"]
     uses = [s.get("uses", "") for s in steps]
-    add = [k for k, u in enumerate(uses) if "/actions/add-openmixer@" in u]
+    problems = second_problems(steps, path)
+    assert not problems, problems
+    add = [k for k, s in enumerate(steps) if s in first_channel(steps)]
     bld = [k for k, u in enumerate(uses) if f"/actions/build-{kind}@" in u]
     assert len(add) == 1 and bld and add[0] < bld[0], f"{path}: add-openmixer must run once, before the build"
     s = steps[add[0]]
@@ -221,7 +224,7 @@ def check(path, kind):
     assert not ev(v["if"], dict(staged, **{"verify-install": False}), needs=ok_stage), f"{path}: verify-install false ignored"
     # the install check runs for the built cells, no others
     assert v["strategy"]["matrix"] == m, f"{path}: the install check has a matrix of its own: {v['strategy']['matrix']}"
-    a = [x for x in v["steps"] if "/actions/add-openmixer@" in x.get("uses", "")]
+    a = first_channel(v["steps"])
     assert len(a) == 1, f"{path}: the install check adds the channel once"
     assert truthy(ev(a[0]["with"].get("staging", "false"), staged)), f"{path}: the staged install check does not add staging"
     assert not truthy(ev(a[0]["with"].get("staging", "false"), tag, ref_type="tag")), f"{path}: a release's install check adds staging"

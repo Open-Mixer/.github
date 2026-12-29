@@ -71,14 +71,15 @@ grep -q 'no channel holds plugin-db-qualification at 0.1.12' "$t/out" || fail "d
 python3 -I - "$here" <<'PY' || fail "a workflow step does not pass the unit"
 import sys, yaml
 root = sys.argv[1]; bad = []
+sys.path.insert(0, f"{root}/tests"); from channel_steps import first_channel, second_problems
 for wf in ("build-rpm", "build-deb"):
     y = yaml.safe_load(open(f"{root}/.github/workflows/{wf}.yml"))
     for j, job in y["jobs"].items():
-        for s in job.get("steps", []):
-            if "/actions/add-openmixer@" in str(s.get("uses", "")):
-                u = str((s.get("with") or {}).get("unit", ""))
-                if "vars.OMX_RELEASE_UNIT" not in u or "refs/tags/" not in u:
-                    bad.append(f"{wf}.yml job {j}: add-openmixer without the unit")
+        bad += second_problems(job.get("steps", []), f"{wf}.yml job {j}")
+        for s in first_channel(job.get("steps", [])):
+            u = str((s.get("with") or {}).get("unit", ""))
+            if "vars.OMX_RELEASE_UNIT" not in u or "refs/tags/" not in u:
+                bad.append(f"{wf}.yml job {j}: add-openmixer without the unit")
 print("\n".join(bad)); sys.exit(1 if bad else 0)
 PY
 ok

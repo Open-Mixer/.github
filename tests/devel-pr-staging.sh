@@ -26,8 +26,9 @@
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")")
 root=$here/..
-python3 -I - "$root/.github/actions/add-openmixer/action.yml" "$root/.github/workflows/build-rpm.yml" "$root/.github/workflows/build-deb.yml" <<'PY'
+root_dir=$(cd "$root" && pwd) python3 -I - "$root/.github/actions/add-openmixer/action.yml" "$root/.github/workflows/build-rpm.yml" "$root/.github/workflows/build-deb.yml" <<'PY'
 import json, os, re, subprocess, sys, tempfile, threading, urllib.parse, yaml
+sys.path.insert(0, os.path.join(os.environ["root_dir"], "tests")); from channel_steps import first_channel, second_problems
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 def ev(expr, ctx):
@@ -167,7 +168,8 @@ for wf in wfs:
     build = yaml.safe_load(open(wf))["jobs"]["build"]
     if "STAGING_FOR_DEVEL" in build.get("env", {}):
         fails.append(f"{wf}: the build job keeps a STAGING_FOR_DEVEL of its own: add-openmixer holds the switch")
-    steps = [s for s in build["steps"] if str(s.get("uses", "")).startswith("Open-Mixer/.github/.github/actions/add-openmixer@")]
+    fails += second_problems(build["steps"], wf)
+    steps = [s for s in first_channel(build["steps"]) if str(s.get("uses", "")).startswith("Open-Mixer/.github/.github/actions/add-openmixer@")]
     if len(steps) != 1:
         fails.append(f"{wf}: {len(steps)} add-openmixer steps in the build job"); continue
     step = steps[0]

@@ -204,6 +204,14 @@ on:
         type: string
         default: openmixer-release
         description: "The release package that adds the channel's repository to a build container: openmixer-release, or freereac-release for FreeREAC's channel"
+      also-release-package:
+        type: string
+        default: ''
+        description: "A second channel's release package added beside the first for the build (freereac-release: FreeREAC's driver, reac-pw, is a dependency of the console); empty adds none. The generated floors (floors) cover its packages as they cover the first channel's"
+      also-base-url:
+        type: string
+        default: ''
+        description: "The base URL of that second channel (https://freereac.github.io for freereac-release); required with also-release-package"
       key-file:
         type: string
         default: ''
@@ -581,6 +589,18 @@ jobs:
           staging-bootstrap: ${{ inputs.staging-bootstrap }}
           # a wave's devel channel above staging: the build takes what the wave's earlier lines published
           devel-channel: ${{ needs.preflight.outputs.devel-channel }}
+
+      - name: A second channel names its URL
+        if: inputs.also-release-package != '' && inputs.also-base-url == ''
+        run: |
+          echo "::error::also-release-package ${{ inputs.also-release-package }} needs also-base-url, or the first channel's URL would be read in its place"
+          exit 1
+
+      - uses: Open-Mixer/.github/.github/actions/add-openmixer@openmixer-v1
+        if: inputs.also-release-package != ''
+        with:
+          base-url: ${{ inputs.also-base-url }}
+          release-package: ${{ inputs.also-release-package }}
 
       # a staged snapshot or a dry run (a run not at a release tag) is <version>+git<commit time>.<sha>, above the release, so it meets a consumer's (>= <version>)
       # floor, above the staged build of any earlier commit, and is not pruned behind a published <version> by the installability gate

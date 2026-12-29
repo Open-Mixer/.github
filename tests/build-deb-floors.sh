@@ -102,6 +102,25 @@ grep -qx ' only-debian' "$work/control2" || fail "a Debian-only dependency was f
 echo 'plugin-hostd-contract' > "$work/served.deb.depends"
 if FLOORS_APT_CACHE=$work/apt-cache2 python3 "$F" check "$work/served.deb" > "$work/out" 2>&1; then fail "check passed a deb depending on a served OpenMixer package bare"; fi
 echo "ok   apply/check: a runtime-only dependency floored at the newest an openmixer.org source serves; a Debian-only one left"
+# FreeREAC's channel beside ours: an installed package from freereac.github.io is one of ours, a served one is floored
+cat > "$work/dpkg-query3" <<'X'
+#!/bin/bash
+case ${@: -1} in reac-pw) echo "install ok installed 1.0.46-1" ;; *) exit 1 ;; esac
+X
+cat > "$work/apt-cache3" <<'X'
+#!/bin/bash
+n=${@: -1}
+case $n in
+  reac-pw) printf '%s\n' "$n:" '  Installed: 1.0.46-1' '  Version table:' ' *** 1.0.46-1 500' '        500 https://freereac.github.io/deb trixie/main amd64 Packages' ;;
+  reac-pw-dev) printf '%s\n' "$n:" '  Installed: (none)' '  Version table:' '     1.0.45-1 500' '        500 https://freereac.github.io/deb trixie/main amd64 Packages' '     1.0.47-1 500' '        500 https://freereac.github.io/deb trixie/main amd64 Packages' ;;
+esac
+X
+chmod +x "$work/dpkg-query3" "$work/apt-cache3"
+printf '%s\n' 'Package: demo' 'Architecture: all' 'Depends: reac-pw, reac-pw-dev' > "$work/control3"
+FLOORS_DPKG_QUERY=$work/dpkg-query3 FLOORS_APT_CACHE=$work/apt-cache3 python3 "$F" apply "$work/control3" > "$work/out"
+grep -q 'reac-pw (>= 1.0.46)' "$work/control3" || fail "an installed package of freereac.github.io got no floor: $(cat "$work/control3")"
+grep -q 'reac-pw-dev (>= 1.0.47)' "$work/control3" || fail "a package freereac.github.io serves got no floor at the newest: $(cat "$work/control3")"
+echo "ok   apply: a package of FreeREAC's channel is floored as ours are"
 sed 's/^    best = None$/    return max(versions) if versions else None/' "$F" > "$work/s/sab-max.py"
 ! cmp -s "$F" "$work/s/sab-max.py" || fail "the string-max sabotage did not apply"
 printf '%s\n' 'Package: demo' 'Architecture: all' 'Depends: plugin-hostd-contract' > "$work/control3"
@@ -129,7 +148,7 @@ weak 'Recommends: plugin-hostd (>= 0.26.0~)' || fail "apply refused a typed floo
 [ "$(flat Recommends)$(flat Breaks)" = 'Recommends: plugin-hostd (>= 0.27.1)Breaks: plugin-hostd (<< 0.27.1)' ] || fail "an older typed floor was kept: $(cat "$work/control4")"
 grep -q 'typed as 0.26.0~, older than the set this is built against: raised' "$work/out" || fail "a raised floor is not said"
 if weak 'Recommends: omx-clap-host'; then fail "apply passed a package of ours nobody serves"; fi
-grep -q 'Recommends omx-clap-host: no openmixer.org source of this build serves it' "$work/out" || fail "the refusal does not name it: $(cat "$work/out")"
+grep -q 'Recommends omx-clap-host: no openmixer.org or freereac.github.io source of this build serves it' "$work/out" || fail "the refusal does not name it: $(cat "$work/out")"
 echo "ok   apply: a Recommends of ours has its floor and its Breaks, an older typed floor is raised, an unresolved one refused by name"
 # a packed set (devel-deps): a local source pinned at 1001, as apt 3.0 prints it, its priority one column to the left
 setdir=$(sed -n 's/^d=${DEPS_DIR:-\(.*\)}$/\1/p' "$here/.github/actions/devel-deps/deps-set.sh")

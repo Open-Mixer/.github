@@ -31,7 +31,7 @@ if [ "$1" = -qp ]; then
 fi
 case ${@: -1} in
   omx-contract) echo 0.23.2 ;; omx-dsp-wasm) echo 0.34.2 ;; boot-contract) echo 0.1.0 ;; python3) echo 3.14.0 ;;
-  clap-devel) echo 1.2.9 ;;
+  clap-devel) echo 1.2.9 ;; reac-pw) echo 1.0.46 ;;
   *) echo "package ${@: -1} is not installed"; exit 1 ;;
 esac
 X
@@ -44,9 +44,10 @@ case " $* " in
       plugin-hostd-contract) printf '%s\n' 'openmixer-noarch 0.22.0' 'openmixer-staging-noarch 0.23.9' 'openmixer-staging-noarch 0.23.10' 'fedora 9.9.9' ;;
       clap-devel) printf '%s\n' 'openmixer 1.2.10' 'fedora 1.2.9' ;;
       only-fedora) echo 'fedora 2.0' ;;
+      reac-pw-data) printf '%s\n' 'freereac 1.0.46' 'freereac 1.0.47' ;;
       plugin-hostd) printf '%s\n' 'openmixer 0.26.1' 'openmixer-staging 0.27.1' ;;
     esac ;;
-  *) case ${@: -1} in omx-contract|omx-dsp-wasm) echo openmixer-testing-noarch ;; boot-contract) echo @commandline ;; *) echo fedora ;; esac ;;
+  *) case ${@: -1} in omx-contract|omx-dsp-wasm) echo openmixer-testing-noarch ;; boot-contract) echo @commandline ;; reac-pw) echo freereac ;; *) echo fedora ;; esac ;;
 esac
 X
 printf '#!/bin/bash\nprintf "demo 1.0\\ndemo-extra 1.0\\n"\n' > "$work/rpmspec"
@@ -82,7 +83,7 @@ for keep in 'Requires: omx-contract%{?_isa} = %{version}-%{release}' 'Requires: 
     grep -qxF "$keep" "$work/spec" || fail "changed what it must leave: $keep"
 done
 grep -q 'floors: 6 generated' "$work/out" || fail "count line: $(cat "$work/out")"
-grep -q 'floor: Requires plugin-hostd-contract >= 0.23.10 (not installed: the newest its openmixer repositories serve)' "$work/out" || fail "the served floor is not named as such: $(cat "$work/out")"
+grep -q 'floor: Requires plugin-hostd-contract >= 0.23.10 (not installed: the newest its openmixer and freereac repositories serve)' "$work/out" || fail "the served floor is not named as such: $(cat "$work/out")"
 echo "ok   apply: OpenMixer names floored at the installed version, a runtime-only one at the newest served, BuildRequires at the installed one; the rest left as it is"
 
 printf '%s\n' 'omx-contract' 'python3' 'libc.so.6()(64bit)' > "$work/bare.rpm.requires"
@@ -148,7 +149,7 @@ refused() { # <what> <line> <words of the refusal>
     grep -qF "$3" "$work/out" || fail "the refusal of $1 does not name it: $(cat "$work/out")"
     cmp -s "$work/ref" "$work/ref.orig" || fail "a refused spec was changed"
 }
-refused 'a package of ours nobody serves' 'Recommends: omx-clap-host' 'Recommends omx-clap-host: no openmixer repository of this build serves it'
+refused 'a package of ours nobody serves' 'Recommends: omx-clap-host' 'Recommends omx-clap-host: no openmixer or freereac repository of this build serves it'
 refused 'a macro as the floor of another package' 'Requires: plugin-hostd >= %{hostd}' 'Requires plugin-hostd >= %{hostd}: a macro cannot be compared'
 echo "ok   apply: a Recommends of ours has its floor and its conflict, an older typed floor is raised, an unresolved one refused by name"
 
@@ -207,6 +208,12 @@ if command -v rpmbuild >/dev/null && command -v dnf >/dev/null && command -v cre
     else echo "skip install arm: not root (CI's container is)"; fi
 else echo "skip install arm: no rpmbuild, dnf or createrepo_c here (CI runs it)"; fi
 
+# FreeREAC'"'"'s channel is added beside ours: its installed package is one of ours, and one it serves is floored at the newest
+printf '%s\n' 'Name: demo' 'Requires: reac-pw' 'Requires: reac-pw-data' > "$work/spec"
+bash "$F" apply "$work/spec" > "$work/out"
+grep -qx 'Requires: reac-pw >= 1.0.46' "$work/spec" || fail "an installed package of a freereac repository got no floor"
+grep -qx 'Requires: reac-pw-data >= 1.0.47' "$work/spec" || fail "a package a freereac repository serves got no floor at the newest served"
+echo "ok   apply: a package of FreeREAC's channel is floored as ours are"
 # sabotage: an apply that floors nothing leaves omx-contract bare, and the arm above would go red
 # shellcheck disable=SC2016 # the pattern is the script's own literal text
 sed 's/rest+="${rest:+, }$w >= $v"/rest+="${rest:+, }$w"/' "$F" > "$work/sab.sh"

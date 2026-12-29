@@ -20,11 +20,14 @@ judge() { # <tree>: exit 1 naming each step that does not read staging on a unit
 python3 -I - "$1" <<'PY'
 import re, sys, yaml
 root = sys.argv[1]
+sys.path.insert(0, f"{root}/tests"); from channel_steps import first_channel, second_problems
 unit = "((startsWith(github.ref,'refs/tags/')||github.event_name=='workflow_dispatch')&&vars.OMX_RELEASE_UNIT!='')"
 bad = []
 for wf in ("build-rpm", "build-deb"):
     y = yaml.safe_load(open(f"{root}/.github/workflows/{wf}.yml"))
-    steps = [(j, s) for j, job in y["jobs"].items() for s in job.get("steps", []) if "/actions/add-openmixer@" in str(s.get("uses", ""))]
+    steps = [(j, s) for j, job in y["jobs"].items() for s in first_channel(job.get("steps", []))]
+    for j, job in y["jobs"].items():
+        bad += second_problems(job.get("steps", []), f"{wf}.yml job {j}")
     if len(steps) != 2:
         bad.append(f"{wf}.yml: {len(steps)} add-openmixer steps, want 2 (the build and the install check)"); continue
     for j, s in steps:

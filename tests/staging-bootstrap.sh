@@ -160,14 +160,15 @@ ok "$kind: with no switch, a staging channel never published fails the step and 
 
 # ---- the switch is plumbed: both reusable workflows declare it off by default and hand it to the build job's add-openmixer
 python3 -I - "$root/.github/workflows/build-rpm.yml" "$root/.github/workflows/build-deb.yml" "$actions/add-openmixer/action.yml" <<'PY2' ||
-import sys, yaml
+import os, sys, yaml
 *wfs, act = sys.argv[1:]
+sys.path.insert(0, os.path.join(os.path.dirname(act), "..", "..", "..", "tests")); from channel_steps import first_channel
 a = yaml.safe_load(open(act))["inputs"].get("staging-bootstrap")
 assert a is not None and str(a.get("default")) == "false", f"add-openmixer: staging-bootstrap is {a}, not an input off by default"
 for wf in wfs:
     d = yaml.safe_load(open(wf)); i = d[True]["workflow_call"]["inputs"].get("staging-bootstrap")
     assert i is not None and i.get("type") == "boolean" and i.get("default") is False, f"{wf}: staging-bootstrap is {i}, not a boolean off by default"
-    adds = [s for s in d["jobs"]["build"]["steps"] if "/actions/add-openmixer@" in s.get("uses", "")]
+    adds = first_channel(d["jobs"]["build"]["steps"])
     assert len(adds) == 1 and adds[0]["with"].get("staging-bootstrap") == "${{ inputs.staging-bootstrap }}", \
         f"{wf}: the build job does not pass staging-bootstrap to add-openmixer"
 PY2
