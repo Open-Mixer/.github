@@ -56,7 +56,8 @@ PATTERNS=(
   'integration/[A-Za-z0-9]'                           # a private integration branch
   '(^|[^A-Za-z0-9_-])packages/[a-z][a-z0-9-]+'        # a path into the private repository's packages: the segment
                                                       # itself, never the tail of dist-packages or site-packages
-  '\.''vue([^A-Za-z0-9_]|$)'                            # its web UI components
+  '[]A-Za-z0-9_-]\.''vue([^A-Za-z0-9_]|$)'               # its web UI components: a file NAME ending so; the bare extension
+                                                      # as a word of a language list ('.vue', *.vue, ${x}.vue) is legal
   "openmixer's"" spec"                                  # its specification files
   'docs/''design/'                                      # its design documents
   'harness''/'                                          # its test harness
@@ -306,6 +307,9 @@ if [ "${1:-}" = --self-test ]; then
   sab branch-in-sh   tools/x.sh                      '# drawn on integration''/lean-engine'
   sab issue-in-md    docs/a.md                       'see openmixer''#1580'
   sab path-in-md     docs/a.md                       'packages''/web-ui/Foo.v''ue'
+  sab vue-name       docs/a.md                       'the Foo.v''ue component'
+  sab vue-name-param tools/gen.mjs                   '// pages/[id].v''ue'
+  sab vue-name-dir   tools/x.sh                      'ls dir/a-b.v''ue'
   sab default-path   tools/x.sh                      'plugin=${P:-$root/../openmixer/packages''/omx-plugins/bin/omx-delay.clap}'
   sab ops-in-mjs     tools/gen.mjs                   '// see openmixer''-ops'
   sab dev-in-mjs     tools/gen.mjs                   '// omx-dsp-dev''#32'
@@ -335,6 +339,7 @@ if [ "${1:-}" = --self-test ]; then
   mk; { printf '%s\n' 'R1 and R14 are open questions' 'double r1 = 0.5, h2 = x;' '<h2 class="omx-section-title">Comp</h2>' \
         'at $r1, the rate' 'const f = { r1: rot(3, 1024) };' '"id": "ms''i-20261017"' '/home/u/.clap' '/home/user/.lv2/a.ttl' \
         '/home/u/.local/share/omx/qualified' 'usr/lib/python3/dist-packages/plugin_hostd' 'lib/python3.14/site-packages/plugin_hostd/client.py' \
+        "const langs = ['.v""ue', '.ts']" 'files: *.v''ue' 'out=${x}.v''ue' \
         >> "$scratch/t/docs/a.md"; }; git -C "$scratch/t" add -A
   if check "$scratch/t" >/dev/null 2>&1; then echo "LEGAL lines: green"; else echo "LEGAL lines: RED"; check "$scratch/t" 2>&1 | sed 's/^/  /'; fail=1; fi
   # the same patterns over commit messages

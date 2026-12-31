@@ -178,6 +178,49 @@ P=$work/s/sab-breaks.py weak 'Recommends: plugin-hostd'
 [ -z "$(flat Breaks)" ] || fail "the Breaks sabotage did not take"
 echo "ok   sabotage: without the Breaks the weak arm goes red"
 
+# REAC-MARK: FreeREAC's channel is a second one a build has to add. Without it nobody serves these names, and each is refused in
+# Recommends and in Depends; a stranger's name that only looks alike is left as it is
+reac() { # <floors-deb.py>: every FreeREAC name is refused by name in the field REAC_FIELD
+    local r
+    for r in reac-pw reac-stageboxes libreac1 libreac-transport1 freereac-release; do
+        if P=$1 weak "$REAC_FIELD: $r"; then return 1; fi
+        grep -q "$REAC_FIELD $r: no openmixer.org or freereac.github.io source of this build serves it" "$work/out" || return 1
+    done
+}
+alike() { P=$1 weak 'Depends: libreactor1' 'Recommends: libreactor1, reactphysics3d, freereaction' &&
+    [ "$(flat Depends)$(flat Recommends)" = 'Depends: libreactor1Recommends: libreactor1, reactphysics3d, freereaction' ]; }
+REAC_FIELD=Recommends; reac "$F" || fail "a FreeREAC package nobody serves passed as a Recommends: $(cat "$work/out")"
+REAC_FIELD=Depends; reac "$F" || fail "a FreeREAC package nobody serves passed as a Depends: $(cat "$work/out")"
+alike "$F" || fail "a name that only looks like FreeREAC's is not left alone: $(cat "$work/out" "$work/control4")"
+printf '%s\n' 'reac-pw 1.2.3' > "$work/REAC-SET"
+FLOORS_RELEASE_SET=$work/REAC-SET weak 'Depends: reac-pw' || fail "a FreeREAC package of the release set was refused: $(cat "$work/out")"
+[ "$(flat Depends)" = 'Depends: reac-pw (>= 1.2.3)' ] || fail "the release set's version is not the floor: $(flat Depends)"
+echo "ok   apply: a FreeREAC name nobody serves is refused by name in Depends and Recommends; the release set's version is its floor"
+# built beside this package, it needs no source: a Depends on it is left as written
+owned() { # <floors-deb.py>
+    FLOORS_APT_CACHE=$work/apt-cache3 python3 - "$1" > "$work/out" 2>&1 <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('floors_deb', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+value, n, breaks = m.floor_field('reac-stageboxes', own={'reac-stageboxes': '1.4.0'})
+sys.exit((value, n, breaks) != ('reac-stageboxes', 0, []))
+PY
+}
+owned "$F" || fail "a FreeREAC package built beside this one is not left alone: $(cat "$work/out")"
+echo "ok   apply: a FreeREAC package built beside this one needs no source"
+broken() { sed "$2" "$F" > "$work/s/sab-reac.py"; ! cmp -s "$F" "$work/s/sab-reac.py" || fail "the sabotage ($1) did not apply"; }
+broken 'the names not known' 's/if (HOUSE.match(d) or REAC.match(d))/if HOUSE.match(d)/'
+REAC_FIELD=Recommends; if reac "$work/s/sab-reac.py"; then fail "sabotage: without the names a Recommends is still refused"; fi
+broken 'Depends not looked at' 's/(weak or REAC.match(d) and d not in own)/weak/'
+REAC_FIELD=Depends; if reac "$work/s/sab-reac.py"; then fail "sabotage: without the Depends arm it is still refused"; fi
+broken 'the packages built beside it not looked at' 's/(weak or REAC.match(d) and d not in own)/(weak or REAC.match(d))/'
+if owned "$work/s/sab-reac.py"; then fail "sabotage: without the exemption a package built beside this one still passes"; fi
+grep -q 'Unresolved: Depends reac-stageboxes: no openmixer.org' "$work/out" || fail "sabotage: the refusal is not of the package built beside: $(cat "$work/out")"
+broken 'a loose pattern' 's/^REAC = .*/REAC = re.compile("(lib|free)?reac")/'
+if alike "$work/s/sab-reac.py"; then fail "sabotage: a loose pattern left a stranger's name alone"; fi
+echo "ok   sabotage: without the names, or without the Depends arm, a FreeREAC package passes bare; without the exemption one built beside is refused; a loose pattern refuses a stranger's"
+
 # RELEASE-SET-MARK: a package of the same release set that no source serves for this architecture yet has the list's version;
 # an installed one, and one any source serves, never takes it from the list
 cat > "$work/apt-cache5" <<'X'

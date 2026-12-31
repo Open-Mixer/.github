@@ -1072,13 +1072,16 @@ left to remove.
 
 ### A recommended package that is released in the same set
 
-`build-rpm/floors.sh` and `build-deb/floors-deb.py` write each floor from the version the repositories of the build serve.
-When a package recommends another of ours that is released with it and has no build for the architecture yet, no
+`build-rpm/floors.sh` and `build-deb/floors-deb.py` write each floor from the version the repositories of the build
+serve. When a package recommends another of ours that is released with it and has no build for the architecture yet, no
 repository serves it. The version then comes from the release set: a file of `<package> <version>` lines, named by
 `FLOORS_RELEASE_SET`, else `/var/local/openmixer.org-deps/RELEASE-SET`, where `devel-deps` puts the RELEASE-SET of the
 tag's dependency set after checking it against SHA256SUMS. An installed or served package always wins over the list, and
-a name in neither is refused. The scripts that pack a release write the list from the versions they release; nobody
-types one. `tests/build-rpm-floors.sh`, `tests/build-deb-floors.sh` and `tests/devel-prerelease.sh` hold it.
+a name in neither is refused. A FreeREAC name (`libreac*`, `reac-*`, `freereac-*`) is refused as a dependency too, not
+only as a recommendation: its packages come from a second channel, and a build that did not add it
+(`also-release-package: freereac-release` with `also-base-url`) would otherwise ship with no floor for them. The scripts
+that pack a release write the list from the versions they release; nobody types one. `tests/build-rpm-floors.sh`,
+`tests/build-deb-floors.sh` and `tests/devel-prerelease.sh` hold it.
 
 ### A sibling below its floor is named before anything compiles
 

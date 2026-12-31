@@ -667,12 +667,17 @@ jobs:
             bins=$(find rpms \( -name "$bin-[0-9]*.$ARCH.rpm" -o -name "$bin-[0-9]*.noarch.rpm" \) | wc -l)
             [ "$bins" -gt 0 ] || { echo "::error::no $bin binary RPM for $ARCH"; exit 1; }
           done
-          # every package the spec builds (its subpackages too: -devel, a library package), never
-          # debuginfo/debugsource and never the mod-host BuildRequires built beside it
+          # every package the spec builds (its subpackages too: -devel, a library package, a language pack), named by the
+          # built file, never debuginfo/debugsource and never the mod-host BuildRequires built beside it
           mkdir -p release
-          for pkg in $(rpmspec -q --qf '%{name}\n' packaging/*.spec | grep -vE -- '-debug(info|source)$' | sort -u); do
-            cp rpms/"$pkg"-[0-9]*.rpm release/ 2>/dev/null || true
-          done
+          specs=$(rpmspec -q --qf '%{name}\n' packaging/*.spec | sort -u)
+          while read -r rpm; do
+            pkg=$(rpm -qp --qf '%{name}\n' "$rpm")
+            case $pkg in *-debuginfo|*-debugsource) continue ;; esac
+            while read -r spec; do
+              case $pkg in "$spec"|"$spec"-*) cp "$rpm" release/; break ;; esac
+            done <<< "$specs"
+          done < built.txt
           # the source and noarch packages come out of every job of one Fedora release under the same file name
           # with different bytes; merge-multiple would write them over each other, so only the first architecture
           # ships them (each release's dist tag, .fcNN, keeps the releases apart)

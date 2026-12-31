@@ -172,6 +172,55 @@ cp "$work/weak.orig" "$work/weak"; bash "$work/sab/build-rpm/floors.sh" apply "$
 ! diff -q "$work/weak.want" "$work/weak" >/dev/null || fail "the conflict sabotage did not take"
 echo "ok   sabotage: without the conflict the weak arm goes red"
 
+# REAC-MARK: FreeREAC's channel is a second one a build has to add. Without it nobody serves these names, and each is refused on a
+# Recommends: and on a Requires: line; a stranger's name that only looks alike, and a BuildRequires: line, are left as they are
+for r in reac-stageboxes libreac libreac-transport reac-pw-devel freereac-release; do
+    refused "a Recommends of FreeREAC's $r nobody serves" "Recommends: $r" "Recommends $r: no openmixer or freereac repository of this build serves it"
+    refused "a Requires of FreeREAC's $r nobody serves" "Requires: $r" "Requires $r: no openmixer or freereac repository of this build serves it"
+done
+refused 'a FreeREAC name with its architecture' 'Requires: libreac-transport%{?_isa}' 'Requires libreac-transport%{?_isa}: no openmixer or freereac'
+alike() { # <floors.sh>
+    printf '%s\n' 'Name: demo' 'Recommends: libreactor, reactphysics3d, freereaction' 'Requires: libreactor' 'BuildRequires: libreac-devel' \
+        'Requires: reac-pw' > "$work/alike"
+    bash "$1" apply "$work/alike" > "$work/out" 2>&1 &&
+        [ "$(tail -n +2 "$work/alike")" = "$(printf '%s\n' 'Recommends: libreactor, reactphysics3d, freereaction' 'Requires: libreactor' 'BuildRequires: libreac-devel' 'Requires: reac-pw >= 1.0.46')" ]
+}
+alike "$F" || fail "a name that only looks like FreeREAC's, or a build one, is not left alone: $(cat "$work/out" "$work/alike")"
+printf '%s\n' 'reac-stageboxes 1.2.3' > "$work/REAC-SET"
+printf '%s\n' 'Name: demo' 'Requires: reac-stageboxes' > "$work/ref"
+FLOORS_RELEASE_SET=$work/REAC-SET bash "$F" apply "$work/ref" > "$work/out" 2>&1 || fail "a FreeREAC package of the release set was refused: $(cat "$work/out")"
+grep -qxF 'Requires: reac-stageboxes >= 1.2.3' "$work/ref" || fail "the release set's version is not the floor: $(cat "$work/ref")"
+# a spec that makes the package itself (a repository of FreeREAC's) requires it with no channel at all: left as written
+owned() { # <floors.sh>
+    printf '%s\n' 'Name: reac-stageboxes' 'Version: 1.4.0' 'Requires: reac-stageboxes-data' '%package data' 'Summary: x' 'Requires: reac-stageboxes' > "$work/owned"
+    cp "$work/owned" "$work/owned.want"
+    printf '#!/bin/bash\nprintf "reac-stageboxes 1.4.0\\nreac-stageboxes-data 1.4.0\\n"\n' > "$work/rpmspec-owned"; chmod +x "$work/rpmspec-owned"
+    FLOORS_RPMSPEC=$work/rpmspec-owned bash "$1" apply "$work/owned" > "$work/out" 2>&1 && cmp -s "$work/owned.want" "$work/owned"
+}
+owned "$F" || fail "a FreeREAC package the spec makes itself is not left alone: $(cat "$work/out" "$work/owned")"
+echo "ok   apply: a FreeREAC name nobody serves is refused by name, required or recommended; the release set's version is its floor"
+
+# sabotage: each guard taken out passes the line it stands for; a wider pattern refuses a stranger's name
+mkdir -p "$work/reac/build-rpm"; cp "$here/.github/actions/floors-bare.txt" "$work/reac/"
+broken() { # <what> <sed program>
+    sed "$2" "$F" > "$work/reac/build-rpm/floors.sh"; ! cmp -s "$F" "$work/reac/build-rpm/floors.sh" || fail "the sabotage ($1) did not apply"
+}
+passes() { printf 'Name: demo\n%s\n' "$1" > "$work/ref"; bash "$work/reac/build-rpm/floors.sh" apply "$work/ref" > "$work/out" 2>&1; }
+# shellcheck disable=SC2016 # the patterns are the script's own literal text
+{
+broken 'house without the FreeREAC names' 's/ || reac "$1"; }$/; }/'
+passes 'Recommends: reac-stageboxes' || fail "sabotage: without the names a Recommends is still refused"
+grep -q 'none for Recommends reac-stageboxes: not a package of ours' "$work/out" || fail "sabotage: the old silence is not back"
+broken 'Requires not looked at' 's/\[ "$kind" = Requires \] && reac/false \&\& reac/'
+passes 'Requires: reac-stageboxes' || fail "sabotage: without the Requires arm it is still refused"
+broken 'the spec'"'"'s own packages not looked at' 's/ && \[ -z "$(own "$name")" \]; }; }/; }; }/'
+if owned "$work/reac/build-rpm/floors.sh"; then fail "sabotage: without the exemption a package the spec makes itself still passes"; fi
+grep -q 'Requires reac-stageboxes-data: no openmixer or freereac repository' "$work/out" || fail "sabotage: the refusal is not of the spec's own package"
+broken 'a loose pattern' 's/^reac() {.*/reac() { [[ $1 =~ (lib|free)?reac ]]; }/'
+if alike "$work/reac/build-rpm/floors.sh"; then fail "sabotage: a loose pattern left a stranger's name alone"; fi
+}
+echo "ok   sabotage: without the names, or without the Requires arm, a FreeREAC package passes bare; without the exemption a spec's own package is refused; a loose pattern refuses a stranger's"
+
 # RELEASE-SET-MARK: a package of the same release set that no repository serves for this architecture yet has the list's version;
 # an installed one, and one any repository serves, never takes it from the list
 printf '%s\n' '# the set' 'omx-clap-host 0.45.2' 'plugin-hostd 0.30.0' 'omx-contract 9.9.9' 'only-fedora 9.9.9' 'libplugin-qualification-db 0.4.1' > "$work/RELEASE-SET"

@@ -33,8 +33,8 @@ as they are. The source stanza (Build-Depends) is never touched. A recommended p
 version. RELEASE-SET-MARK: one released in the same set as this package, that no source serves for this architecture yet,
 has its version in the release set's list, read as build-rpm/floors.sh reads it ("<package> <version>" a line; the file
 FLOORS_RELEASE_SET names, else /var/local/openmixer.org-deps/RELEASE-SET), and last: installed or served wins.
-One of ours (its name says so) that no openmixer.org source serves and that list does not name has no version to write: apply REFUSES it by
-name. ../floors-bare.txt names those recommended bare on purpose. Any other name nobody serves is left bare, and said.
+One of ours (its name says so) that no openmixer.org or freereac.github.io source serves and that list does not name has no
+version to write: apply REFUSES it by name, and a bare FreeREAC one (libreac*, reac-*, freereac-*) in Depends as well; one with a typed version passes. ../floors-bare.txt names those recommended bare on purpose. Any other name nobody serves is left bare, and said.
 Exit 0 done, 1 a check found one or apply could not find a version, 2 usage or a release set that cannot be read.
 A name not installed at all is ours when an openmixer.org source serves it; a name installed from Debian is not, whatever
 our channel also serves. FLOORS_DPKG_QUERY, FLOORS_APT_CACHE, FLOORS_DPKG_DEB, FLOORS_DPKG name the tools (tests).
@@ -54,6 +54,9 @@ FIELDS = ('Depends', 'Pre-Depends')
 VERSIONED = re.compile(r'^([a-z0-9][a-z0-9.+-]+) \(>= ([^)$]+)\)$')
 # a name only this project gives a package: nobody serving it is an unread index or a release not made yet
 HOUSE = re.compile(r'^(lib|node-|python3-)?(openmixer|omx|plugin-hostd|plugin-qualification|plugin-qualify|plugin-db)([0-9-]|$)')
+# REAC-MARK: a name only FreeREAC gives a package. Its channel is a second one a build has to add, so a build without it met the
+# bare name as a stranger's and wrote no floor at all: refused in Depends too
+REAC = re.compile(r'^(libreac([0-9-]|$)|reac-|freereac(-|$))')
 BARE = {line.split()[0] for line in open(os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'floors-bare.txt'),
                                          encoding='utf-8') if line.strip() and not line.startswith('#')}
 
@@ -208,8 +211,8 @@ def floor_field(value, sep=',\n ', field='Depends', own=None, typed=()):
                     breaks.append(f'{d} (<< {v})')
                 n += 1
                 continue
-            if weak and not run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', d).startswith('install ok installed '):
-                if HOUSE.match(d) and not served_by_others(d):
+            if (weak or REAC.match(d) and d not in own) and not run(DPKG_QUERY, '-W', '-f=${Status} ${Version}\n', d).startswith('install ok installed '):
+                if (HOUSE.match(d) or REAC.match(d)) and not served_by_others(d):
                     raise Unresolved(f'{field} {d}: no openmixer.org or freereac.github.io source of this build serves it and the release set does not list it, so its floor cannot be written')
                 print(f'floor: none for {field} {d}: not a package of ours')
         out.append(d)

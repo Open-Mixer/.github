@@ -34,7 +34,7 @@ jobs:
   commit-message-check:
     name: commit-message-check action
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -93,6 +93,7 @@ jobs:
       - run: tests/installed-floors.sh
       - run: tests/build-deb-install-cells.sh
       - run: tests/binary-names.sh
+      - run: tests/built-names.sh
       - run: tests/no-hardcoded-cells.sh
       - run: tests/release-package-cells.sh
       - run: tests/promote-staged.sh

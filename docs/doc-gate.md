@@ -103,6 +103,13 @@ either; its rows are neither warned nor missed. A base without the gate's files 
 and has nothing to compare. The reusable workflow compares on a pull request (`origin/${{ github.base_ref }}`) and
 says a push has no base; an empty base on a pull request is refused by name, never skipped.
 
+A function attribute doxygen reads as a function of its own (`__attribute__((format(printf, 3, 4)))` after the
+declarator), which `@cond` used to hide, is written the way doxygen reads whole: a documented macro that expands to the
+attribute, put before the declaration, and the Doxyfile tells doxygen the macro is empty (`PREDEFINED =
+"MY_FORMAT(f,a)="`, `MACRO_EXPANSION = YES`, `EXPAND_ONLY_PREDEF = YES`). The compiler still checks every call; the
+three settings are a Doxyfile change against the base, so that one pull request carries `accept-config-change: true`.
+plugin-hostd-protocol's `PHD_PRINTF_FORMAT` is the worked case.
+
 The Python half counts what ruff honours, with ruff: `ruff check` must be clean, and the suppressed findings (the
 count under `--ignore-noqa` minus the count without: `# noqa`, `#noqa: D103`, `# NOQA`, `# noqa:D103`,
 `#   noqa : D103`, `# noqa D103`, a second `#` after it, a file-level `# ruff: noqa` or `# flake8: noqa`: every form

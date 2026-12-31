@@ -33,7 +33,8 @@
 # at /var/local/openmixer.org-deps/RELEASE-SET). It is read last: an installed package or one any repository serves never takes its
 # version from it. The machine that packs the set writes it; no version in it is typed.
 # A recommended package of the spec itself gets the version this build gives it. One of ours (its name says so) that no
-# openmixer* repository serves and the release set does not list has no version to write: apply REFUSES it by name. ../floors-bare.txt names those recommended
+# openmixer* or freereac* repository serves and the release set does not list has no version to write: apply REFUSES it by name, and
+# a bare FreeREAC one (libreac*, reac-*, freereac-*) on a Requires: line as well; one with a typed version passes. ../floors-bare.txt names those recommended
 # bare on purpose. Any other name that nobody serves is left bare, and said.
 # Exit 0 done, 1 apply could not find or compare a version or check found a missing floor or conflict, 2 usage or a
 # release set that cannot be read.
@@ -113,7 +114,11 @@ own() { awk -v n="$1" '$1 == n { print $2; exit }' <<<"$OWN"; }
 bare_on_purpose() { grep -q "^$1 " "$BARE"; }
 
 # house <name>: a name only this project gives a package, so nobody serving it is an unread index or a release not made yet
-house() { [[ $1 =~ ^(lib|nodejs-|python3-)?(openmixer|omx|plugin-hostd|plugin-qualification|plugin-qualify|plugin-db)([0-9-]|$) ]]; }
+house() { [[ $1 =~ ^(lib|nodejs-|python3-)?(openmixer|omx|plugin-hostd|plugin-qualification|plugin-qualify|plugin-db)([0-9-]|$) ]] || reac "$1"; }
+
+# REAC-MARK reac <name>: a name only FreeREAC gives a package (libreac, reac-pw, freereac-release). Its channel is a second one a build
+# has to add, so a build without it met the bare name as a stranger's and wrote no floor at all: refused on a Requires: line too
+reac() { [[ $1 =~ ^(libreac([0-9-]|$)|reac-|freereac(-|$)) ]]; }
 
 apply() {
     local spec=$1 line out tag rest words w i op v typed kind name n=0 bad=0 below why
@@ -155,7 +160,8 @@ apply() {
                             why='not installed: the newest its openmixer and freereac repositories serve'
                             if [ -n "$(ours "$name")" ]; then why='installed in the build root'
                             elif [ -n "$v" ] && [ -z "$(served "$name")" ]; then why='from the release set: not served for this architecture yet'; fi
-                            if [ -z "$v" ] && [ "$kind" = Recommends ] && ! "$RPM" -q "$name" >/dev/null 2>&1; then
+                            if [ -z "$v" ] && { [ "$kind" = Recommends ] || { [ "$kind" = Requires ] && reac "$name" && [ -z "$(own "$name")" ]; }; } &&
+                                ! "$RPM" -q "$name" >/dev/null 2>&1; then
                                 if house "$name"; then
                                     echo "floors: $kind $w: no openmixer or freereac repository of this build serves it and the release set does not list it, so its floor cannot be written" >&2; bad=1
                                 else echo "floor: none for $kind $w: not a package of ours"; fi
