@@ -96,18 +96,22 @@ jobs:
         env:
           APT: ${{ inputs.apt }}
           DNF: ${{ inputs.dnf }}
+          NODE: ${{ inputs.node-version }}
         run: |
           set -euo pipefail
+          # the node binary setup-node downloads links libatomic, which a bare image does not carry
+          NEED_APT=""; NEED_DNF=""
+          [ -z "$NODE" ] || { NEED_APT="libatomic1"; NEED_DNF="libatomic"; }
           # the image decides the package manager; a list for the other one is refused by name, never dropped
           if command -v dnf >/dev/null; then
             [ -z "$APT" ] || { echo "::error::apt: '$APT' is given for an image with dnf: name them under dnf"; exit 1; }
             # shellcheck disable=SC2086 # DNF is a space-separated list
-            dnf install -y -q --setopt=tsflags=nodocs --setopt=install_weak_deps=False doxygen pandoc make git-core ca-certificates curl dnf5-plugins $DNF
+            dnf install -y -q --setopt=tsflags=nodocs --setopt=install_weak_deps=False doxygen pandoc make git-core ca-certificates curl dnf5-plugins $NEED_DNF $DNF
           else
             [ -z "$DNF" ] || { echo "::error::dnf: '$DNF' is given for an image without dnf: name them under apt"; exit 1; }
             apt-get update -qq
             # shellcheck disable=SC2086 # APT is a space-separated list
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends doxygen pandoc make git ca-certificates curl $APT
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends doxygen pandoc make git ca-certificates curl $NEED_APT $APT
           fi
           doxygen --version; pandoc --version | head -n 1
       - uses: actions/checkout@v4

@@ -8,6 +8,7 @@
 #   - an image with dnf: the tools, the `dnf` input and the channel packages go to dnf, apt-get is never called;
 #   - an image without dnf: the tools, the `apt` input and the channel packages go to apt-get, dnf is never called;
 #   - a list given for the other manager is refused by name, never dropped;
+#   - with node-version, and only then, the libatomic its node links is installed too;
 # then the dnf branch is taken out of a copy, and the first arm must go red.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,7 +26,7 @@ else:
     sys.exit('no step ' + sys.argv[2])
 EOF
 }
-# <workflow> <with dnf: 1|0> <APT> <DNF> <PACKAGES>: runs both steps, the log of every stand-in call in $t/log, the exit in $t/rc
+# <workflow> <with dnf: 1|0> <APT> <DNF> <PACKAGES> [node-version]: runs both steps, the log of every stand-in call in $t/log, the exit in $t/rc
 run() {
     rm -rf "${t:?}/bin" "${t:?}/log"; mkdir -p "$t/bin"; : > "$t/log"
     for c in apt-get doxygen pandoc; do printf '#!/bin/sh\necho "%s $*" >> "%s/log"\n' "$c" "$t" > "$t/bin/$c"; done
@@ -35,7 +36,7 @@ run() {
     for c in sh bash head cat; do ln -s "$(command -v "$c")" "$t/bin/$c"; done
     step "$1" 'doxygen, pandoc, make and git' "$t/s1"; step "$1" 'What the target takes from the channel' "$t/s2"
     set +e
-    PATH="$t/bin" APT=$3 DNF=$4 "$t/bin/bash" "$t/s1" > "$t/out" 2>&1 &&
+    PATH="$t/bin" APT=$3 DNF=$4 NODE=${6:-} "$t/bin/bash" "$t/s1" > "$t/out" 2>&1 &&
         PATH="$t/bin" PACKAGES=$5 "$t/bin/bash" "$t/s2" >> "$t/out" 2>&1
     echo $? > "$t/rc"; set -e
 }
@@ -57,6 +58,12 @@ run "$wf" 1 'nodejs' '' ''
 expect "fedora: an apt list is refused by name" "[ \"\$(cat $t/rc)\" != 0 ] && grep -q \"apt: 'nodejs' is given for an image with dnf\" $t/out"
 run "$wf" 0 '' 'nodejs' ''
 expect "debian: a dnf list is refused by name" "[ \"\$(cat $t/rc)\" != 0 ] && grep -q \"dnf: 'nodejs' is given for an image without dnf\" $t/out"
+run "$wf" 0 '' '' '' 26
+expect "debian: node-version brings libatomic1" "[ \"\$(cat $t/rc)\" = 0 ] && grep -q '^apt-get install .* libatomic1\( \|\$\)' $t/log"
+run "$wf" 1 '' '' '' 26
+expect "fedora: node-version brings libatomic" "[ \"\$(cat $t/rc)\" = 0 ] && grep -q '^dnf install .* libatomic\( \|\$\)' $t/log"
+run "$wf" 0 '' '' ''
+expect "debian: no libatomic without node-version" "[ \"\$(cat $t/rc)\" = 0 ] && ! grep -q libatomic $t/log"
 
 # SABOTAGE: the workflow as it was before the dnf branch (apt-get alone) must fail the fedora arm
 if [ -z "${DOCS_PUBLISH_WF:-}" ]; then
