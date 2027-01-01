@@ -6,7 +6,13 @@
 uses the standard tools only: `@eslint/js` recommended, `typescript-eslint` (`recommendedTypeChecked` for TypeScript,
 with `parserOptions.projectService`; `recommended` for plain JS) and `eslint-plugin-jsdoc`, which requires a JSDoc block
 on every EXPORTED function with a `@param` for every parameter, `@returns` when it returns a value and `@throws` when
-its body throws.
+its body throws. The tags are asked of a function written where it is exported; one exported by a later
+`export { name }` needs its JSDoc block, not the tags. An internal function needs neither.
+
+The file also exports three names. `docRules` is the documentation rules, for a repository that adds a kind of file (a
+`.vue` file) with its own parser. `docsOnly(config)` is a repository's config with those rules alone: it reads no types,
+so it runs on a checkout with nothing built. `codeOnly(config)` is every other rule. A repository that runs the two halves apart
+gives each its own suppressions file with `--suppressions-location`.
 
 ## A repository uses it
 

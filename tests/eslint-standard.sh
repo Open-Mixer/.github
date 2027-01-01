@@ -4,6 +4,8 @@
 # The shared ESLint config (.github/eslint/openmixer.config.mjs) and the ratchet a repository builds on it: ESLint's own
 # bulk suppressions. Installs the pinned versions (.github/eslint/package.json) into a scratch project, then proves:
 #   - an exported function without JSDoc, a missing @param, a missing @returns and a missing @throws are each red;
+#   - an internal function with a comment and no tags is green;
+#   - docsOnly() judges documentation with no tsconfig, and codeOnly() everything else;
 #   - a type-checked rule (no-floating-promises) is red in a .ts file;
 #   - --suppress-all makes the tree green, a NEW finding is red, a FIXED one left in the file is red until pruned.
 set -euo pipefail
@@ -68,6 +70,12 @@ function internalOnly(a) { return a; }
 internalOnly(1);
 EOC
 good .   # require-jsdoc is for EXPORTED functions only
+cat > src/internal.mjs <<'EOC'
+/** Doubles, or throws. */
+function internalOnly(a) { if (a < 0) { throw new Error('neg'); } return a * 2; }
+internalOnly(1);
+EOC
+good .   # and so are the tags
 rm src/internal.mjs
 
 cat > src/noparam.mjs <<'EOC'
@@ -105,6 +113,22 @@ export const p = (): Promise<void> => Promise.resolve();
 export function g(): void { p(); }
 EOC
 red @typescript-eslint/no-floating-promises .; rm src/float.ts
+
+# the two halves: the documentation one reads a .ts file that no tsconfig covers, and leaves the other rules alone
+for half in docsOnly codeOnly; do
+  sed -e "s/const { default: shared }/const { default: shared, $half }/" -e "s/^export default \(.*\);/export default $half(\1);/" eslint.config.mjs > "$half.config.mjs"
+done
+mkdir loose
+cat > loose/half.ts <<'EOC'
+export const half = (n: number): number => { debugger; return n / 2; };
+EOC
+red jsdoc/require-jsdoc -c docsOnly.config.mjs loose
+grep -q no-debugger out.txt && fail "docsOnly ran a rule that is not a documentation rule"
+cp loose/half.ts src/half.ts
+red no-debugger -c codeOnly.config.mjs src
+grep -q jsdoc/ out.txt && fail "codeOnly ran a documentation rule"
+rm -r loose src/half.ts docsOnly.config.mjs codeOnly.config.mjs
+
 cat > src/undef.mjs <<'EOC'
 console.log(process.argv, notDefinedAnywhere);
 EOC
